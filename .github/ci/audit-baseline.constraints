@@ -1,0 +1,12 @@
+# Maintenance-line qualification baseline (release/0.8.x only).
+#
+# A patch release on this line is qualified against the auditor it was
+# released under, not against rules added later. v0.8.1 was qualified on
+# 2026-07-22T03:47Z; scitex-dev 0.34.0 (uploaded 2026-07-21T04:32Z) was the
+# latest release at that time. The v0.8.1 run logs have expired, so the
+# version is inferred from PyPI upload times.
+#
+# Newer audit findings on this code (PS-140/220/224/231/233) are real and are
+# fixed on develop, not backported into a patch release.
+# Applied by run-in-sif.sh via `uv pip install -c`. Do NOT carry to develop.
+scitex-dev==0.34.0

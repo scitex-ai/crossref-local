@@ -73,11 +73,11 @@ echo "py=$("$VENV/bin/python" -V) target=$TMPDIR/site"
 # packaging hiccup in an optional extra doesn't strand CI: [all,dev] → [dev] →
 # bare. uv first (fast resolver), pip as a final safety net.
 # A maintenance line pins its qualification baseline (the auditor version it
-# was released under) in .github/ci/audit-baseline-constraints.txt.
+# was released under) in .github/ci/audit-baseline.constraints.
 CONSTRAINTS=()
-if [ -f .github/ci/audit-baseline-constraints.txt ]; then
-    CONSTRAINTS=(-c .github/ci/audit-baseline-constraints.txt)
-    echo "run-in-sif: constraints $(grep -v '^#' .github/ci/audit-baseline-constraints.txt | tr '\n' ' ')"
+if [ -f .github/ci/audit-baseline.constraints ]; then
+    CONSTRAINTS=(-c .github/ci/audit-baseline.constraints)
+    echo "run-in-sif: constraints $(grep -v '^#' .github/ci/audit-baseline.constraints | tr '\n' ' ')"
 fi
 uv pip install --python "$VENV/bin/python" --target="$TMPDIR/site" "${CONSTRAINTS[@]}" -e ".[all,dev]" ||
     uv pip install --python "$VENV/bin/python" --target="$TMPDIR/site" "${CONSTRAINTS[@]}" -e ".[dev]" ||
