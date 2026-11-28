@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- On import, export only `CROSSREF_LOCAL_*` variables from the `.env` files
+  found between cwd and `$HOME`. The import used to copy every variable,
+  including unrelated credentials, into `os.environ`, where every subprocess
+  inherited them (scitex-config#47). This was already shipped on the 0.8.x
+  line as 0.8.2. Requires `scitex-config>=0.4.0`.
+
 ## [0.9.0] - 2026-08-30
 
 The corpus moves off the embedded file-backed database engine and into the

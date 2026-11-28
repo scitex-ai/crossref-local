@@ -35,7 +35,7 @@ classifiers = [
 dependencies = [
     "click>=8.0",
     "rich>=13.0",
-    "scitex-config>=0.3.0",
+    "scitex-config>=0.4.0",
     # HARD dependency, not an extra. The corpus lives in the fleet's shared
     # store and `scitex_dev.store` is the only way this package reads or
     # writes anything — there is no second storage path to fall back to, so
