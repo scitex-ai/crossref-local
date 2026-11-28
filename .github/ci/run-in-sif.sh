@@ -72,12 +72,22 @@ echo "py=$("$VENV/bin/python" -V) target=$TMPDIR/site"
 # Fallback chain mirrors crossref-local's historical bare-uv/pip workflow so a
 # packaging hiccup in an optional extra doesn't strand CI: [all,dev] → [dev] →
 # bare. uv first (fast resolver), pip as a final safety net.
-uv pip install --python "$VENV/bin/python" --target="$TMPDIR/site" -e ".[all,dev]" ||
-    uv pip install --python "$VENV/bin/python" --target="$TMPDIR/site" -e ".[dev]" ||
-    uv pip install --python "$VENV/bin/python" --target="$TMPDIR/site" -e "." ||
-    pip install --target="$TMPDIR/site" -e ".[dev]"
+# A maintenance line pins its qualification baseline (the auditor version it
+# was released under) in .github/ci/audit-baseline.constraints.
+CONSTRAINTS=()
+if [ -f .github/ci/audit-baseline.constraints ]; then
+    CONSTRAINTS=(-c .github/ci/audit-baseline.constraints)
+    echo "run-in-sif: constraints $(grep -v '^#' .github/ci/audit-baseline.constraints | tr '\n' ' ')"
+fi
+uv pip install --python "$VENV/bin/python" --target="$TMPDIR/site" "${CONSTRAINTS[@]}" -e ".[all,dev]" ||
+    uv pip install --python "$VENV/bin/python" --target="$TMPDIR/site" "${CONSTRAINTS[@]}" -e ".[dev]" ||
+    uv pip install --python "$VENV/bin/python" --target="$TMPDIR/site" "${CONSTRAINTS[@]}" -e "." ||
+    pip install --target="$TMPDIR/site" "${CONSTRAINTS[@]}" -e ".[dev]"
 
 export PYTHONPATH="$TMPDIR/site:$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
+# Console scripts of the layered install (e.g. the pinned scitex-dev CLI that
+# the audit test shells out to) must win over the SIF's baked ones.
+[ -d "$TMPDIR/site/bin" ] && export PATH="$TMPDIR/site/bin:$PATH"
 
 # Parallelise with pytest-xdist (baked in [dev]/[all,dev] as pytest-xdist>=3).
 # crossref-local's suite is ~2460 tests; single-process it overran the job's old
