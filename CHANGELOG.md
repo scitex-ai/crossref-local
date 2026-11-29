@@ -5,7 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.8.2] - 2026-11-28
+## [0.8.3] - 2026-11-29
+
+Same code as 0.8.2 plus CI fixes. **0.8.2 was tagged but never published to PyPI.**
+Its release run could not reach the publish step: the legacy SIF driver needed
+a host-specific apptainer shim, and the newest auditor flagged rules that
+postdate this maintenance line. Tags are immutable, so 0.8.2's content ships
+as 0.8.3. Use 0.8.3.
+
+### Changed (CI only; no package code changes since 0.8.2)
+
+- Release workflow: shared runner admission and the host-agnostic,
+  digest-verified SIF driver (#58).
+- The 0.8.x line is qualified against its auditor baseline, `scitex-dev==0.34.0`
+  (#60).
+
+## [0.8.2] - 2026-11-28 (not published; superseded by 0.8.3)
 
 Security hotfix on the 0.8.x line (branch `release/0.8.x`, cut from
 v0.8.1). It does not include the unreleased develop work (shared-store
