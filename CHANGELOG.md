@@ -7,15 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- `import crossref_local` no longer exports a whole `.env` into `os.environ`.
-  It walks `.env` files from cwd up to `$HOME` as before, but exports only the
-  variables crossref-local reads: `CROSSREF_LOCAL_*`,
-  `SCITEX_SCHOLAR_CROSSREF_*` and `SCITEX_DIR`. Other entries (API keys,
-  store DSNs, tokens) stay out of the process and its subprocesses, and the
-  unkeyed `load_dotenv()` DeprecationWarning from scitex-config 0.4 is gone.
-  A process env var still wins over a `.env` value. Requires
-  `scitex-config>=0.4.1`.
+### Changed (breaking)
+- `import crossref_local` no longer reads `.env` files. It used to walk
+  `.env` files from cwd up to `$HOME` and copy every entry into `os.environ`,
+  credentials included, and subprocesses inherited them. SciTeX packages do
+  not read `.env`. crossref-local settings (`CROSSREF_LOCAL_*`,
+  `SCITEX_SCHOLAR_CROSSREF_*`, `SCITEX_DIR`, and `SCITEX_STORE_DSN` through
+  scitex-dev) come from the process environment. If you kept these settings
+  in a `.env`, export them in your shell instead. Requires
+  `scitex-config>=0.4.1`, which no longer loads `.env` implicitly either.
 
 ## [0.9.0] - 2026-08-30
 

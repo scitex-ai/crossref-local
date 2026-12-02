@@ -35,6 +35,9 @@ classifiers = [
 dependencies = [
     "click>=8.0",
     "rich>=13.0",
+    # crossref_local no longer imports scitex_config, but scitex-dev does.
+    # Before 0.4.0 that import copied ~/.env into os.environ, so keep the
+    # floor where no .env is read implicitly.
     "scitex-config>=0.4.1",
     # HARD dependency, not an extra. The corpus lives in the fleet's shared
     # store and `scitex_dev.store` is the only way this package reads or

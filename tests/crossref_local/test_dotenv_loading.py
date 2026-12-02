@@ -1,9 +1,8 @@
-"""Import-time .env loading exports only the variables crossref-local reads.
+"""crossref-local never reads a .env file; it reads the process environment.
 
 Each test runs ``import crossref_local`` in a fresh interpreter whose cwd and
 HOME are a throw-away directory holding a real ``.env``, then reports what
-reached ``os.environ``. No mocks: real files, real subprocess, real
-scitex-config.
+reached ``os.environ``. No mocks: real files, real subprocess.
 """
 
 from __future__ import annotations
@@ -16,10 +15,10 @@ from pathlib import Path
 
 
 def _import_with_dotenv(tmp_path, dotenv_text, probe_names, process_env=None):
-    """Import crossref_local with ``dotenv_text`` as the cwd .env.
+    """Import crossref_local with ``dotenv_text`` as the cwd/HOME .env.
 
     ``process_env`` adds variables to the child's process environment.
-    Returns one line per probe: its os.environ value, or "" when absent.
+    Returns one ``repr`` line per probe: its os.environ value, or "".
     """
     work = tmp_path / "with_env"
     work.mkdir()
@@ -29,7 +28,7 @@ def _import_with_dotenv(tmp_path, dotenv_text, probe_names, process_env=None):
         import os
         import crossref_local
         for name in {list(probe_names)!r}:
-            print(os.environ.get(name, ""))
+            print(repr(os.environ.get(name, "")))
         """
     )
     import crossref_local as _local
@@ -52,31 +51,22 @@ def _import_with_dotenv(tmp_path, dotenv_text, probe_names, process_env=None):
     return result.stdout.splitlines()
 
 
-def test_import_exports_own_dotenv_key(tmp_path):
-    """A CROSSREF_LOCAL_* key in the cwd .env reaches os.environ."""
-    # Arrange
-    dotenv_text = "CROSSREF_LOCAL_DOTENV_PROBE=hello\n"
-    # Act
-    lines = _import_with_dotenv(tmp_path, dotenv_text, ["CROSSREF_LOCAL_DOTENV_PROBE"])
-    # Assert
-    assert lines == ["hello"]
-
-
-def test_import_does_not_export_unrelated_dotenv_key(tmp_path):
-    """A .env key crossref-local does not read stays out of os.environ."""
+def test_import_does_not_read_dotenv(tmp_path):
+    """Neither an own CROSSREF_LOCAL_* key nor a foreign key leaves the .env."""
     # Arrange
     dotenv_text = (
         "CROSSREF_LOCAL_DOTENV_PROBE=hello\n"
         "UNRELATED_DOTENV_PROBE_TOKEN=should-not-leak\n"
     )
+    probes = ["CROSSREF_LOCAL_DOTENV_PROBE", "UNRELATED_DOTENV_PROBE_TOKEN"]
     # Act
-    lines = _import_with_dotenv(tmp_path, dotenv_text, ["UNRELATED_DOTENV_PROBE_TOKEN"])
+    lines = _import_with_dotenv(tmp_path, dotenv_text, probes)
     # Assert
-    assert lines == [""]
+    assert lines == ["''", "''"]
 
 
-def test_process_env_wins_over_dotenv(tmp_path):
-    """A value already in the process env is never overridden by the .env."""
+def test_process_env_is_left_as_set(tmp_path):
+    """A setting exported in the process env is what crossref-local sees."""
     # Arrange
     dotenv_text = "CROSSREF_LOCAL_DOTENV_WIN_PROBE=from-dotenv\n"
     process_env = {"CROSSREF_LOCAL_DOTENV_WIN_PROBE": "from-process"}
@@ -85,4 +75,4 @@ def test_process_env_wins_over_dotenv(tmp_path):
         tmp_path, dotenv_text, ["CROSSREF_LOCAL_DOTENV_WIN_PROBE"], process_env
     )
     # Assert
-    assert lines == ["from-process"]
+    assert lines == ["'from-process'"]
