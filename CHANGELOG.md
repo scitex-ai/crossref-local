@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- `import crossref_local` no longer exports a whole `.env` into `os.environ`.
+  It walks `.env` files from cwd up to `$HOME` as before, but exports only the
+  variables crossref-local reads: `CROSSREF_LOCAL_*`,
+  `SCITEX_SCHOLAR_CROSSREF_*` and `SCITEX_DIR`. Other entries (API keys,
+  store DSNs, tokens) stay out of the process and its subprocesses, and the
+  unkeyed `load_dotenv()` DeprecationWarning from scitex-config 0.4 is gone.
+  A process env var still wins over a `.env` value. Requires
+  `scitex-config>=0.4.1`.
+
 ## [0.9.0] - 2026-08-30
 
 The corpus moves off the embedded file-backed database engine and into the

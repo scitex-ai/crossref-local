@@ -65,27 +65,48 @@ Modules:
 from __future__ import annotations
 
 # ============================================================================
-# .env-respect: walk up from CWD to $HOME, loading every .env we find.
-# Runs as the very first thing on import so downstream config readers
-# (env vars consumed in _core.config etc.) see project-local overrides.
+# .env-respect: walk up from CWD to $HOME (closest .env wins) and export ONLY
+# the variables crossref-local reads, so downstream config readers (env vars
+# consumed in _core.config etc.) see project-local overrides. Everything else
+# in a .env -- API keys, store DSNs, tokens -- stays out of os.environ and out
+# of every subprocess (scitex-config >= 0.4.0 no longer exports .env
+# implicitly and deprecates an unkeyed load_dotenv()). A process env var always
+# wins over a .env value. Runs as the very first thing on import.
 # ============================================================================
+#: .env variable families crossref-local reads: its own settings and the
+#: scitex-scholar aliases that _core.config / _server accept.
+_DOTENV_PREFIXES = ("CROSSREF_LOCAL_", "SCITEX_SCHOLAR_CROSSREF_")
+#: Single ecosystem variable crossref-local reads: the state root.
+_DOTENV_NAMES = frozenset({"SCITEX_DIR"})
+
+
+def _load_own_dotenv() -> None:
+    """Export crossref-local's own .env variables into os.environ."""
+    from pathlib import Path
+
+    from scitex_config import load_dotenv, read_dotenv
+
+    stop_at = str(Path.home())
+    keys = [
+        name
+        for name in read_dotenv(walk_up=True, stop_at=stop_at)
+        if name.startswith(_DOTENV_PREFIXES) or name in _DOTENV_NAMES
+    ]
+    if keys:
+        load_dotenv(walk_up=True, stop_at=stop_at, keys=keys)
+
+
 try:
-    from pathlib import Path as _Path
+    _load_own_dotenv()
+except Exception as _exc:  # a broken .env must not break import
+    import warnings as _warnings
 
-    # scitex-config exposes both ``PriorityConfig`` (the class) and
-    # ``load_dotenv`` (the parent-walking helper that landed on develop
-    # at eb9507e1 with ``walk_up`` + ``stop_at`` kwargs). Use the helper
-    # as a classmethod when available, fall back to the module-level
-    # function otherwise — same call signature either way.
-    from scitex_config import PriorityConfig as _PC
-
-    _loader = getattr(_PC, "load_dotenv", None)
-    if _loader is None:
-        from scitex_config import load_dotenv as _loader  # type: ignore[no-redef]
-    _loader(walk_up=True, stop_at=str(_Path.home()))
-    del _PC, _Path, _loader
-except Exception:
-    pass
+    _warnings.warn(
+        f"crossref_local: skipped .env loading ({type(_exc).__name__})",
+        RuntimeWarning,
+        stacklevel=2,
+    )
+    del _warnings, _exc
 
 # ============================================================================
 # Runtime-state migration: move legacy ~/.scitex/crossref-local/<sub>/ entries
