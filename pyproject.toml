@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "crossref-local"
-version = "0.8.3"
+version = "0.8.4"
 description = "Local CrossRef database with 167M+ works and full-text search"
 readme = "README.md"
 license = "AGPL-3.0-only"
@@ -36,7 +36,10 @@ classifiers = [
 dependencies = [
     "click>=8.0",
     "rich>=13.0",
-    "scitex-config>=0.4.0",
+    # crossref_local no longer imports scitex_config, but scitex-dev does.
+    # Before 0.4.0 that import copied ~/.env into os.environ, so keep the
+    # floor where no .env is read implicitly.
+    "scitex-config>=0.4.1",
     "scitex-dev>=0.11.5",
 ]
 
