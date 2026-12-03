@@ -1,7 +1,12 @@
 """Pydantic models for API responses."""
 
 from typing import Optional, List
-from pydantic import BaseModel
+try:
+    from pydantic import BaseModel
+except ImportError as _exc:  # optional capability
+    raise ImportError(
+        "This feature needs the optional extra: pip install 'crossref-local[api]'"
+    ) from _exc
 
 from .. import __version__
 

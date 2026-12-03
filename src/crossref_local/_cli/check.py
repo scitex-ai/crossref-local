@@ -4,11 +4,12 @@ import json
 import sys
 
 import click
-from rich.console import Console
+import scitex_logging as slogging
 from rich.panel import Panel
 from rich.table import Table
 
-console = Console()
+from ._output import render_rich
+
 
 
 @click.command(
@@ -96,7 +97,7 @@ def check_cmd(
 
     if save_path:
         result.save(save_path, save_format)
-        console.print(f"\nResults saved to: {save_path}")
+        slogging.getConsole(__name__).success(f"Results saved to: {save_path}")
 
 
 def _display_rich(result):
@@ -111,7 +112,9 @@ def _display_rich(result):
     if result.with_issues:
         summary.add_row("With issues:", f"[yellow]{result.with_issues}[/yellow]")
     summary.add_row("Time:", f"{result.elapsed_ms:.1f}ms")
-    console.print(Panel(summary, title="Citation Check", border_style="blue"))
+    render_rich(
+        Panel(summary, title="Citation Check", border_style="blue"), __name__
+    )
 
     # Missing
     missing = [e for e in result.entries if not e.found]
@@ -128,7 +131,7 @@ def _display_rich(result):
                 e.source_key or "",
                 "\n".join(e.issues),
             )
-        console.print(table)
+        render_rich(table, __name__)
 
     # Issues
     with_issues = [e for e in result.entries if e.found and e.issues]
@@ -147,7 +150,9 @@ def _display_rich(result):
                 e.source_key or "",
                 "\n".join(e.issues),
             )
-        console.print(table)
+        render_rich(table, __name__)
 
     if not missing and not with_issues:
-        console.print("[green]All citations found with complete metadata.[/green]")
+        render_rich(
+            "All citations found with complete metadata.", __name__, level="success"
+        )

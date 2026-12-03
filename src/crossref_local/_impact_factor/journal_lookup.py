@@ -29,12 +29,12 @@ only reached when the journal collection is empty.
 
 from __future__ import annotations
 
-import logging
+import scitex_logging as slogging
 from typing import Dict, List, Optional
 
 from .._core.store import journals_store, works_store
 
-logger = logging.getLogger(__name__)
+logger = slogging.getLogger(__name__)
 
 __all__ = [
     "JournalLookup",
