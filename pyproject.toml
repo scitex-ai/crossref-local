@@ -37,9 +37,9 @@ dependencies = [
     "click>=8.0",
     "rich>=13.0",
     # crossref_local no longer imports scitex_config, but scitex-dev does.
-    # Before 0.4.0 that import copied ~/.env into os.environ, so keep the
-    # floor where no .env is read implicitly.
-    "scitex-config>=0.4.1",
+    # Before 0.4.0 that import copied ~/.env into os.environ, and before 0.4.2
+    # it still read SCITEX_DIR from .env, so keep the floor where none is read.
+    "scitex-config>=0.4.2",
     "scitex-dev>=0.11.5",
 ]
 

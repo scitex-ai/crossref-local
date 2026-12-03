@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entries. SciTeX packages do not read `.env`. crossref-local settings
   (`CROSSREF_LOCAL_*`, `SCITEX_SCHOLAR_CROSSREF_*`, `SCITEX_DIR`) come from
   the process environment. If you kept them in a `.env`, export them in your
-  shell instead. Requires `scitex-config>=0.4.1`, which no longer loads `.env`
-  implicitly either.
+  shell instead. Requires `scitex-config>=0.4.2`, which reads no `.env` at all
+  (0.4.2 also dropped its `SCITEX_DIR` fallback to `.env`).
 
 ## [0.8.3] - 2026-11-29
 
