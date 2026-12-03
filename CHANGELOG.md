@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SCITEX_SCHOLAR_CROSSREF_*`, `SCITEX_DIR`, and `SCITEX_STORE_DSN` through
   scitex-dev) come from the process environment. If you kept these settings
   in a `.env`, export them in your shell instead. Requires
-  `scitex-config>=0.4.1`, which no longer loads `.env` implicitly either.
+  `scitex-config>=0.4.2`, which reads no `.env` at all.
 
 ## [0.9.0] - 2026-08-30
 
