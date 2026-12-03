@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed (breaking)
+- `import crossref_local` no longer reads `.env` files. It used to walk
+  `.env` files from cwd up to `$HOME` and copy every entry into `os.environ`,
+  credentials included, and subprocesses inherited them. SciTeX packages do
+  not read `.env`. crossref-local settings (`CROSSREF_LOCAL_*`,
+  `SCITEX_SCHOLAR_CROSSREF_*`, `SCITEX_DIR`, and `SCITEX_STORE_DSN` through
+  scitex-dev) come from the process environment. If you kept these settings
+  in a `.env`, export them in your shell instead. Requires
+  `scitex-config>=0.4.2`, which reads no `.env` at all.
+
 ## [0.9.0] - 2026-08-30
 
 The corpus moves off the embedded file-backed database engine and into the
