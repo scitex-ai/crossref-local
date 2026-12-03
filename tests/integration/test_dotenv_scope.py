@@ -1,4 +1,4 @@
-"""Import exports only CROSSREF_LOCAL_* keys from .env (scitex-config#47).
+"""Import reads no .env: neither own CROSSREF_LOCAL_* keys nor foreign keys.
 
 A fresh interpreter runs with a real temporary HOME/cwd holding a real
 ``.env``; nothing is mocked.
@@ -54,9 +54,9 @@ def import_lines(tmp_path: Path) -> list:
     return result.stdout.strip().splitlines()[-2:]
 
 
-def test_own_prefixed_key_is_exported(import_lines: list) -> None:
+def test_own_prefixed_key_is_not_read(import_lines: list) -> None:
     # Arrange
-    expected = "from-dotenv"
+    expected = "<unset>"
     # Act
     value = import_lines[0]
     # Assert

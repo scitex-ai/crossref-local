@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.4] - 2026-12-03
+
+### Changed (breaking)
+- `import crossref_local` no longer reads `.env` files. 0.8.2/0.8.3 walked
+  `.env` files from cwd up to `$HOME` and exported their `CROSSREF_LOCAL_*`
+  entries. SciTeX packages do not read `.env`. crossref-local settings
+  (`CROSSREF_LOCAL_*`, `SCITEX_SCHOLAR_CROSSREF_*`, `SCITEX_DIR`) come from
+  the process environment. If you kept them in a `.env`, export them in your
+  shell instead. Requires `scitex-config>=0.4.2`, which reads no `.env` at all
+  (0.4.2 also dropped its `SCITEX_DIR` fallback to `.env`).
+
 ## [0.8.3] - 2026-11-29
 
 Same code as 0.8.2 plus CI fixes. **0.8.2 was tagged but never published to PyPI.**
