@@ -1,6 +1,11 @@
 """Request middleware for CrossRef Local API."""
 
-from fastapi import Request
+try:
+    from fastapi import Request
+except ImportError as _exc:  # optional capability
+    raise ImportError(
+        "This feature needs the optional extra: pip install 'crossref-local[api]'"
+    ) from _exc
 from starlette.middleware.base import BaseHTTPMiddleware
 
 

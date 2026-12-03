@@ -13,6 +13,7 @@ activate it by sourcing the printed path from your rc once::
 """
 
 import scitex_logging as slogging
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -135,7 +136,9 @@ def completion(ctx):
     Examples:
       crossref-local completion install --shell bash   # Write the drop-in file
       crossref-local completion status                 # Check the drop-in file
-      crossref-local completion bash                   # Show bash completion script
+      crossref-local completion print --shell bash     # Show bash completion script
+      crossref-local completion print --shell zsh      # ... zsh
+      crossref-local completion print --shell fish     # ... fish
     """
     if ctx.invoked_subcommand is None:
         # Auto-install for detected shell
@@ -147,12 +150,21 @@ def completion(ctx):
         click.echo(f"\nActivate it with: source {path}")
 
 
-@completion.command("install")
-@click.option(
+_SHELL_OPTION = click.option(
     "--shell",
-    type=click.Choice(["bash", "zsh", "fish"]),
+    type=click.Choice(list(_VALID_SHELLS)),
     default=None,
-    help="Shell to install completion for (default: auto-detect)",
+    help="Shell to target (default: auto-detect)",
+)
+
+
+@completion.command("install")
+@_SHELL_OPTION
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    default=False,
+    help="Print the drop-in path that would be written; write nothing.",
 )
 @click.option(
     "--yes",
@@ -161,23 +173,54 @@ def completion(ctx):
     default=False,
     help="Proceed without prompting (install is non-interactive).",
 )
-def install_cmd(shell: str | None, yes: bool):
-    """Write the completion drop-in file and print its path."""
+def install_cmd(shell: str | None, dry_run: bool, yes: bool):
+    """Write the completion drop-in file and print its path.
+
+    \b
+    Example:
+      $ crossref-local completion install --shell bash --yes
+    """
     del yes  # accepted for scripted use; install never prompts
     if shell is None:
         shell = _detect_shell()
         click.echo(f"Detected shell: {shell}")
 
+    if dry_run:
+        click.echo(f"[dry-run] Would write {shell} completion to {dropin_path()}")
+        return
     path = _install_completion(shell)
     click.echo(f"[OK] Completion written to {path}")
     click.echo(f"\nActivate it with: source {path}")
 
 
 @completion.command("uninstall")
-def uninstall_cmd():
-    """Remove the completion drop-in file."""
-    removed = _uninstall_completion()
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    default=False,
+    help="Print the drop-in path that would be removed; remove nothing.",
+)
+@click.option(
+    "--yes",
+    "-y",
+    is_flag=True,
+    default=False,
+    help="Proceed without prompting (uninstall is non-interactive).",
+)
+def uninstall_cmd(dry_run: bool, yes: bool):
+    """Remove the completion drop-in file.
+
+    \b
+    Example:
+      $ crossref-local completion uninstall --yes
+    """
+    del yes  # accepted for scripted use; uninstall never prompts
     path = dropin_path()
+    if dry_run:
+        state = "exists" if path.exists() else "absent"
+        click.echo(f"[dry-run] Would remove {path} ({state})")
+        return
+    removed = _uninstall_completion()
     if removed:
         click.echo(f"[OK] Removed {path}")
     else:
@@ -185,10 +228,31 @@ def uninstall_cmd():
 
 
 @completion.command("status")
-def status_cmd():
-    """Check the completion drop-in file status."""
+@click.option("--json", "as_json", is_flag=True, help="Output as JSON")
+def status_cmd(as_json: bool):
+    """Check the completion drop-in file status.
+
+    \b
+    Example:
+      $ crossref-local completion status --json
+    """
     installed, path = _is_installed()
     current_shell = _detect_shell()
+
+    if as_json:
+        click.echo(
+            json.dumps(
+                {
+                    "prog_name": PROG_NAME,
+                    "current_shell": current_shell,
+                    "dropin_path": str(path),
+                    "installed": installed,
+                    "size_bytes": path.stat().st_size if installed else 0,
+                },
+                indent=2,
+            )
+        )
+        return
 
     click.echo(f"{PROG_NAME} Shell Completion Status")
     click.echo("=" * 40)
@@ -203,21 +267,34 @@ def status_cmd():
         click.echo(f"\nInstall it with: {PROG_NAME} completion install")
 
 
-@completion.command("bash")
+@completion.command("print")
+@_SHELL_OPTION
+def print_cmd(shell: str | None):
+    """Show the completion script for a shell.
+
+    \b
+    Example:
+      $ crossref-local completion print --shell zsh
+    """
+    click.echo(_script_for_shell(shell or _detect_shell()).strip())
+
+
+# Noun-shaped leaves kept as hidden aliases of `completion print --shell X`.
+@completion.command("bash", hidden=True)
 def bash_cmd():
-    """Show bash completion script."""
+    """Show bash completion script (alias of `completion print --shell bash`)."""
     click.echo(_script_for_shell("bash").strip())
 
 
-@completion.command("zsh")
+@completion.command("zsh", hidden=True)
 def zsh_cmd():
-    """Show zsh completion script."""
+    """Show zsh completion script (alias of `completion print --shell zsh`)."""
     click.echo(_script_for_shell("zsh").strip())
 
 
-@completion.command("fish")
+@completion.command("fish", hidden=True)
 def fish_cmd():
-    """Show fish completion script."""
+    """Show fish completion script (alias of `completion print --shell fish`)."""
     click.echo(_script_for_shell("fish").strip())
 
 

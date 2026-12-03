@@ -19,13 +19,13 @@ against the previous file-backed engine and it is not hidden behind a
 "fast"/"slow" label: see ``docs/adr/0001-corpus-moves-to-the-shared-store.md``.
 """
 
-import logging
+import scitex_logging as slogging
 from typing import Dict, List, Optional
 
 from .._core.store import citations_store, works_store
 from .journal_lookup import JournalLookup
 
-logger = logging.getLogger(__name__)
+logger = slogging.getLogger(__name__)
 
 #: JCR counts research articles; the corpus also holds news, editorials,
 #: letters and corrections. The reference-list length is the same proxy the
@@ -456,18 +456,19 @@ class ImpactFactorCalculator:
         Returns:
             List with added moving_average field
         """
-        import numpy as np
-
         # Extract IF values
         if_values = [r['impact_factor'] for r in if_time_series]
 
         # Calculate moving average
         if len(if_values) >= window:
-            ma_values = np.convolve(if_values, np.ones(window)/window, mode='valid')
+            ma_values = [
+                sum(if_values[i : i + window]) / window
+                for i in range(len(if_values) - window + 1)
+            ]
 
             # Pad with None for years where MA can't be calculated
             padding = [None] * (window - 1)
-            ma_values = padding + list(ma_values)
+            ma_values = padding + ma_values
         else:
             ma_values = [None] * len(if_values)
 
@@ -480,7 +481,8 @@ class ImpactFactorCalculator:
 
 if __name__ == "__main__":
     # Example usage
-    logging.basicConfig(level=logging.INFO)
+    slogging.set_level("info")
+    console = slogging.getConsole(__name__)
 
     with ImpactFactorCalculator() as calc:
         result = calc.calculate_impact_factor(
@@ -490,13 +492,11 @@ if __name__ == "__main__":
             method="is-referenced-by"
         )
 
-        print("\n" + "="*60)
-        print(f"Journal: {result['journal']}")
-        print(f"Target Year: {result['target_year']}")
-        print(f"Window: {result['window_range']}")
-        print(f"Articles: {result['total_articles']}")
-        print(f"Citations: {result['total_citations']}")
-        print(f"Impact Factor: {result['impact_factor']:.3f}")
-        print("="*60)
+        console.info(f"Journal: {result['journal']}")
+        console.info(f"Target Year: {result['target_year']}")
+        console.info(f"Window: {result['window_range']}")
+        console.info(f"Articles: {result['total_articles']}")
+        console.info(f"Citations: {result['total_citations']}")
+        console.info(f"Impact Factor: {result['impact_factor']:.3f}")
 
 # EOF
