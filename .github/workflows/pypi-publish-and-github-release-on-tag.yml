@@ -53,17 +53,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install (best-effort fallback chain)
+      - name: Install full test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[all,dev]" || pip install -e ".[dev]" || pip install -e .
+          python -m pip install -e ".[all,dev]"
       - name: Run pytest
-        run: |
-          if [ -d tests ]; then
-            pytest tests/ -x
-          else
-            echo "no tests/ directory — skipping pytest"
-          fi
+        run: python -m pytest tests/ -x
 
   build:
     needs: test
@@ -146,9 +141,7 @@ jobs:
             dist/*
 
   sync-main:
-    # Open develop→main PR so main always equals the latest released
-    # commit. Branch-protected mains require PR review; this job tries
-    # admin-merge but leaves the PR open if that isn't allowed.
+    # Open or reuse a develop → main PR for normal checks and review.
     needs: publish
     runs-on: ubuntu-latest
     permissions:
@@ -180,5 +173,4 @@ jobs:
           else
             echo "Reusing existing PR #${EXISTING}"
           fi
-          gh pr merge "$EXISTING" --merge --admin \
-            || echo "Admin merge unavailable; PR left open for manual merge."
+          echo "PR #${EXISTING} is ready for normal checks and review."
