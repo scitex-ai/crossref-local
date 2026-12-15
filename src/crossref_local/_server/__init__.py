@@ -11,8 +11,13 @@ Modular server structure:
 
 import os
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+try:
+    from fastapi import FastAPI
+    from fastapi.middleware.cors import CORSMiddleware
+except ImportError as _exc:  # optional capability
+    raise ImportError(
+        "This feature needs the optional extra: pip install 'crossref-local[api]'"
+    ) from _exc
 
 from .. import __version__
 from .middleware import UserContextMiddleware
@@ -141,7 +146,12 @@ def run_server(host: str = None, port: int = None, force: bool = False):
         port: Port to listen on (default: 31291)
         force: If True, kill any existing process using the port
     """
-    import uvicorn
+    try:
+        import uvicorn
+    except ImportError as exc:
+        raise ImportError(
+            "The server needs the optional extra: pip install 'crossref-local[api]'"
+        ) from exc
 
     host = host or DEFAULT_HOST
     port = port or DEFAULT_PORT
