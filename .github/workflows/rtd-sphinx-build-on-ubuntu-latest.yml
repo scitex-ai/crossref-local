@@ -19,6 +19,13 @@ jobs:
   sphinx-via-org-reusable:
     # Loop-breaker: skip when HEAD is the bot's own docs auto-commit.
     if: "!contains(github.event.head_commit.message, 'docs(sphinx_html): refresh from CI build')"
+    # The repo's default GITHUB_TOKEN is read-only, and jobs inside the
+    # reusable request contents/pull-requests: write. A caller must grant at
+    # least what its callee's jobs request, otherwise the run fails at
+    # startup (startup_failure) before any job starts.
+    permissions:
+      contents: write
+      pull-requests: write
     uses: scitex-ai/.github/.github/workflows/rtd-sphinx-build.yml@main
     with:
       # .readthedocs.yaml pins build.tools.python 3.11; without this CI and
