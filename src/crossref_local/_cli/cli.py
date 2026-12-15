@@ -3,11 +3,9 @@
 import sys
 
 import click
-from rich.console import Console
 
 from .. import __version__, info
 
-console = Console()
 
 
 class AliasedGroup(click.Group):
@@ -67,17 +65,17 @@ def _print_recursive_help(ctx, param, value):
 
     def _print_command_help(cmd, prefix: str, parent_ctx):
         """Recursively print help for a command and its subcommands."""
-        console.print(f"\n[bold cyan]━━━ {prefix} ━━━[/bold cyan]")
+        click.echo(click.style(f"\n━━━ {prefix} ━━━", fg="cyan", bold=True))
         sub_ctx = click.Context(cmd, info_name=prefix.split()[-1], parent=parent_ctx)
-        console.print(cmd.get_help(sub_ctx))
+        click.echo(cmd.get_help(sub_ctx))
 
         if isinstance(cmd, click.Group):
             for sub_name, sub_cmd in sorted(cmd.commands.items()):
                 _print_command_help(sub_cmd, f"{prefix} {sub_name}", sub_ctx)
 
     # Print main help
-    console.print("[bold cyan]━━━ crossref-local ━━━[/bold cyan]")
-    console.print(ctx.get_help())
+    click.echo(click.style("━━━ crossref-local ━━━", fg="cyan", bold=True))
+    click.echo(ctx.get_help())
 
     # Print all subcommands recursively
     for name, cmd in sorted(cli.commands.items()):
@@ -282,10 +280,10 @@ def show_status(as_json):
             req.add_header("Accept", "application/json")
             with urllib.request.urlopen(req, timeout=5) as resp:
                 data = json_module.loads(resp.read().decode())
-                click.secho(f"    -> ok", fg="green")
+                click.secho("    -> ok", fg="green")
                 _echo_counts(data, works_key="total_papers")
         except Exception:
-            click.secho(f"    -> timed out (server may need update)", fg="yellow")
+            click.secho("    -> timed out (server may need update)", fg="yellow")
             # Fallback to info() which uses health-first approach
             try:
                 _echo_counts(info())
