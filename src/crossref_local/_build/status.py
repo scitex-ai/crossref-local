@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from .schema import (
+    DAYS,
     META,
     PARTS,
     SKIPS,
@@ -35,7 +36,8 @@ def summarize(conn: Any) -> dict[str, Any]:
     ).fetchone()
     skipped = dict(
         conn.execute(
-            f"SELECT reason, count(*) FROM {SKIPS} GROUP BY 1 ORDER BY 1"
+            f"SELECT reason, count(*) FROM {SKIPS} WHERE part IS NULL "
+            f"OR part IN (SELECT part FROM {PARTS}) GROUP BY 1 ORDER BY 1"
         ).fetchall()
     )
     notes = dict(
@@ -48,6 +50,7 @@ def summarize(conn: Any) -> dict[str, Any]:
         f"SELECT part, error FROM {PARTS} WHERE status = 'failed' ORDER BY part "
         f"LIMIT {_MAX_FAILED_LISTED}"
     ).fetchall()
+    updates = _updates(conn)
     if meta.get("load_completed"):
         state = "complete"
     elif parts.get("failed"):
@@ -62,12 +65,40 @@ def summarize(conn: Any) -> dict[str, Any]:
         "cutoff": meta.get("cutoff"),
         "parts": {k: parts.get(k, 0) for k in ("done", "pending", "failed")},
         "records_read": records,
-        "works": loaded - skipped.get("duplicate_doi", 0),
-        "citations": int(meta.get("citation_rows", edges)),
+        "works": loaded - skipped.get("duplicate_doi", 0) + updates["new_works"],
+        "with_citations": meta.get("citations") == "True",
+        "citations": int(meta.get("citation_rows", edges))
+        + updates["edges_added"]
+        - updates["edges_removed"],
         "skipped": skipped,
         "changed_or_missing_values": notes,
         "failed_parts": [{"part": p, "error": e} for p, e in failed],
         "load_completed": meta.get("load_completed"),
+        "updates": updates,
+    }
+
+
+def _updates(conn: Any) -> dict[str, Any]:
+    """Totals over the merged day files."""
+    columns = (
+        *("new_works", "updated_works", "kept_works"),
+        *("edges_added", "edges_removed", "skipped"),
+    )
+    if not tables_exist(conn, [DAYS]):
+        return {"days": 0, "last_day": None, **dict.fromkeys(columns, 0)}
+    sums = ", ".join(f"coalesce(sum({c}), 0)::bigint" for c in columns)
+    days, last, *totals = conn.execute(
+        f"SELECT count(*), max(day)::text, {sums} FROM {DAYS} WHERE status = 'done'"
+    ).fetchone()
+    failed = conn.execute(
+        f"SELECT day::text, error FROM {DAYS} WHERE status = 'failed' ORDER BY day "
+        f"LIMIT {_MAX_FAILED_LISTED}"
+    ).fetchall()
+    return {
+        "days": days,
+        "last_day": last,
+        **dict(zip(columns, totals)),
+        "failed_days": [{"day": d, "error": e} for d, e in failed],
     }
 
 

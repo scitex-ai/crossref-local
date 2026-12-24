@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: F811 - fixtures are imported and then named as arguments
 """``crossref-local db build``: real files into a real, private PostgreSQL.
 
 Every test uses a database of its own on a server started for this module (a
@@ -23,12 +24,24 @@ from click.testing import CliRunner
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+from _private_corpus import (  # noqa: E402, F401
+    CUTOFF,
+    EDGES,
+    WORKS,
+    build,
+    contents,
+    execute,
+    new_database,
+    query,
+    server,
+    serving,
+    work,
+)
 from _public_data_file import write_folder, write_part  # noqa: E402
 
 from crossref_local._build import (  # noqa: E402
     BuildRefusedError,
     OutOfSpaceError,
-    build_corpus,
     corpus_status,
     finish_corpus,
 )
@@ -36,80 +49,6 @@ from crossref_local._build.space import SpaceGuard  # noqa: E402
 from crossref_local._build.target import check_dsn, connect  # noqa: E402
 from crossref_local._core.normalize import TEXT_MAX_BYTES  # noqa: E402
 from crossref_local.cli import cli  # noqa: E402
-
-CUTOFF = "2026-03-01"
-WORKS = "crossref_works_rows"
-EDGES = "crossref_citations_rows"
-
-
-# ---------------------------------------------------------------------------
-# A private server, one database per corpus
-# ---------------------------------------------------------------------------
-@pytest.fixture(scope="module")
-def server():
-    """The DSN of a private server; skips where PostgreSQL is not installed."""
-    testing = pytest.importorskip("scitex_dev.store.testing")
-    with contextlib.ExitStack() as stack:
-        try:
-            dsn = stack.enter_context(testing.ephemeral_cluster_dsn())
-        except Exception as exc:  # noqa: BLE001 - a probe, not the subject
-            pytest.skip(f"no private PostgreSQL server: {exc!r}")
-        yield f"{dsn}&port=5432"
-
-
-_numbers = itertools.count()
-
-
-@pytest.fixture(scope="module")
-def new_database(server):
-    """A function that creates an empty database and returns its DSN."""
-
-    def create():
-        name = f"corpus_{next(_numbers)}"
-        with contextlib.closing(connect(server)) as conn:
-            conn.execute(f"CREATE DATABASE {name} TEMPLATE template0")
-        return server.replace("/postgres?", f"/{name}?")
-
-    yield create
-
-
-def query(dsn, sql, *args):
-    with contextlib.closing(connect(dsn)) as conn:
-        return conn.execute(sql, args).fetchall()
-
-
-def execute(dsn, *statements):
-    with contextlib.closing(connect(dsn)) as conn:
-        for statement in statements:
-            conn.execute(statement)
-
-
-def build(folder, dsn, **options):
-    options = {"cutoff": CUTOFF, "min_free_gb": 0, "memory": "64MB", **options}
-    return build_corpus(folder, dsn, **options)
-
-
-def work(doi, title="A Title", stamp=1, **fields):
-    return {
-        "DOI": doi,
-        "title": [title],
-        "type": "journal-article",
-        "indexed": {"timestamp": stamp},
-        **fields,
-    }
-
-
-def contents(dsn):
-    """Everything loaded, in an order that does not depend on the load."""
-    return (
-        query(dsn, f"SELECT _record, md5(w::text) FROM {WORKS} w ORDER BY _record"),
-        query(
-            dsn,
-            f"SELECT citing_doi, cited_doi, citing_year, count(*) FROM {EDGES} "
-            "GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
-        ),
-    )
-
 
 # ---------------------------------------------------------------------------
 # Refused before anything is written
@@ -638,24 +577,6 @@ def test_a_long_statement_is_cancelled_when_space_runs_out(new_database):
 # ---------------------------------------------------------------------------
 # The reading API on the result
 # ---------------------------------------------------------------------------
-@contextlib.contextmanager
-def serving(dsn):
-    """Point the package at ``dsn``, the way a server is pointed at it."""
-    from crossref_local._core.store import close_stores
-
-    before = os.environ.get("SCITEX_STORE_DSN")
-    close_stores()
-    os.environ["SCITEX_STORE_DSN"] = dsn
-    try:
-        yield
-    finally:
-        close_stores()
-        if before is None:
-            del os.environ["SCITEX_STORE_DSN"]
-        else:
-            os.environ["SCITEX_STORE_DSN"] = before
-
-
 def _items(folder):
     for path in sorted(Path(folder).glob("*.gz")):
         with gzip.open(path, "rt", encoding="utf-8") as handle:
@@ -769,40 +690,30 @@ def test_the_coverage_is_readable_by_a_server(corpus):
     }
 
 
-@pytest.fixture
-def updated(new_database, tmp_path):
-    """A bulk corpus after ``update-db`` changed one work and added another."""
+def test_update_db_refuses_a_bulk_corpus(corpus):
+    # Arrange — it writes no citation pairs, and would move the date past them.
     from crossref_local._core import ingest
+
+    # Act
+    # Assert
+    with serving(corpus), pytest.raises(ingest.NotForThisStoreError, match="db merge"):
+        ingest.differential_update(since=CUTOFF, fetch_page=lambda *_: {"items": []})
+
+
+def test_a_store_put_replaces_a_bulk_record(new_database, tmp_path):
+    # Arrange
+    from crossref_local._core import ingest
+    from crossref_local._core.store import works_store
 
     dsn = new_database()
     write_part(tmp_path / "0.jsonl.gz", [work("10.1/a", "Before"), work("10.1/b")])
     build(tmp_path, dsn)
-    asked = []
-
-    def fetch(since, cursor, rows, mailto):
-        asked.append(since)
-        return {"items": [work("10.1/a", "After"), work("10.1/c", "New")]}
-
+    # Act
     with serving(dsn):
-        ingest.differential_update(fetch_page=fetch)
-    return dsn, asked
-
-
-def test_updates_continue_from_the_cutoff(updated):
-    # Arrange
-    _, asked = updated
-    # Act
+        ingest.upsert_work(works_store(), work("10.1/a", "After"))
     # Assert
-    assert asked == [CUTOFF]
-
-
-def test_updates_replace_bulk_records_and_add_new_ones(updated):
-    # Arrange
-    dsn, _ = updated
-    # Act
     rows = query(dsn, f"SELECT doi, title FROM {WORKS} ORDER BY doi")
-    # Assert
-    assert rows == [("10.1/a", "After"), ("10.1/b", "A Title"), ("10.1/c", "New")]
+    assert rows == [("10.1/a", "After"), ("10.1/b", "A Title")]
 
 
 # EOF

@@ -91,6 +91,9 @@ _STORE_OPTIONAL_TEST_MODULES = frozenset(
         "test_cli_update",
         # Starts a private PostgreSQL server of its own.
         "test_build",
+        "test_build_merge",
+        # Talks to an HTTP server on localhost that the test starts.
+        "test_build_fetch",
         # Pure functions over parsed JSON.
         "test_normalize",
     }

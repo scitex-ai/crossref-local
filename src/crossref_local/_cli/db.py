@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # File: src/crossref_local/_cli/db.py
-"""``crossref-local db build | build-index | status``.
+"""``crossref-local db build | build-index | status | fetch | merge``.
 
 Thin Click wrappers over :mod:`crossref_local._build`, named after
 ``openalex-local db``. There is no ``promote``: the new corpus is a database of
@@ -95,11 +95,14 @@ def _run(action, *args, **kwargs) -> dict:
         signal.signal(signal.SIGTERM, previous)
 
 
-def _confirm(yes: bool, min_free_gb: float | None) -> None:
+def _confirm(
+    yes: bool,
+    min_free_gb: float | None,
+    what: str = "this writes around a terabyte for the full file",
+) -> None:
     if not yes:
         click.secho(
-            "Refused: this writes around a terabyte for the full file. Re-run with "
-            "-y/--yes, or preview with --dry-run.",
+            f"Refused: {what}. Re-run with -y/--yes, or preview with --dry-run.",
             fg="red",
             err=True,
         )
@@ -125,7 +128,7 @@ def _finish(summary: dict) -> None:
 
 @click.group("db")
 def db_group() -> None:
-    """Build a new corpus from CrossRef's public data file.
+    """Build a corpus from CrossRef's public data file and keep it current.
 
     \b
     Example (the yearly file, then the months since):
@@ -133,8 +136,11 @@ def db_group() -> None:
       $ crossref-local db build /data/crossref-2026 --cutoff 2026-03-01 \\
           --dsn postgresql://loader@db-host:5433/crossref_2026 \\
           --min-free-gb 800 --yes
+      $ crossref-local db fetch /data/crossref-days --since 2026-03-01
+      $ crossref-local db merge /data/crossref-days \\
+          --dsn postgresql://loader@db-host:5433/crossref_2026 \\
+          --min-free-gb 800 --yes
       $ export SCITEX_STORE_DSN=postgresql://reader@db-host:5433/crossref_2026
-      $ crossref-local update-db --yes
     """
 
 
@@ -280,6 +286,145 @@ def index_cmd(
     )
 
 
+@db_group.command("fetch")
+@click.argument("folder", type=click.Path(file_okay=False))
+@click.option(
+    "--since",
+    required=True,
+    help="First day, YYYY-MM-DD: the corpus's cut-off or last sync date.",
+)
+@click.option(
+    "--until",
+    default=None,
+    help="Last day (default: the day before yesterday, UTC). Never today.",
+)
+@click.option(
+    "--pause",
+    type=click.FloatRange(min=0),
+    default=1.0,
+    show_default=True,
+    help="Seconds between two requests. They are made one at a time.",
+)
+@click.option(
+    "--tries",
+    type=click.IntRange(min=1),
+    default=8,
+    show_default=True,
+    help="Attempts for one request before stopping.",
+)
+@click.option(
+    "--max-days",
+    type=click.IntRange(min=1),
+    default=None,
+    help="Stop after this many days.",
+)
+@click.option(
+    "--min-free-gb",
+    type=click.FloatRange(min=0),
+    default=10.0,
+    show_default=True,
+    help="Stop before the disk of FOLDER has less than this free.",
+)
+@click.option("--dry-run", is_flag=True, help="List the missing days; ask nothing.")
+def fetch_cmd(folder, since, until, pause, tries, max_days, min_free_gb, dry_run):
+    """Download the works CrossRef changed, one file per day, into FOLDER.
+
+    A day gets its file only when it is whole; run the same command again for
+    the missing days. Set CROSSREF_LOCAL_CONTACT_EMAIL to name a contact address
+    in the requests (optional; CrossRef then serves you from a faster pool).
+
+    Citation counts of works CrossRef did not otherwise change are not refreshed.
+
+    \b
+    Example:
+      $ crossref-local db fetch /data/crossref-days --since 2026-03-01
+    """
+    from .._build import fetch_days
+
+    summary = _run(
+        fetch_days,
+        folder,
+        since=since,
+        until=until,
+        pause=pause,
+        tries=tries,
+        max_days=max_days,
+        min_free_gb=min_free_gb,
+        dry_run=dry_run,
+        progress=_say,
+    )
+    click.echo(json.dumps(summary, indent=2, ensure_ascii=False))
+
+
+@db_group.command("merge")
+@click.argument("folder", type=click.Path(exists=True, file_okay=False))
+@_dsn
+@_free
+@_disk
+@click.option(
+    "--max-files",
+    type=click.IntRange(min=1),
+    default=None,
+    help="Stop after this many files (a time window).",
+)
+@click.option("--no-vacuum", is_flag=True, help="Leave the space of old rows unused.")
+@_memory
+@_allow
+@click.option("--dry-run", is_flag=True, help="List files and gaps; write nothing.")
+@_yes
+def merge_cmd(
+    folder,
+    dsn,
+    min_free_gb,
+    disk_path,
+    max_files,
+    no_vacuum,
+    memory,
+    allow_store_server,
+    dry_run,
+    yes,
+):
+    """Merge the day files in FOLDER into a bulk-loaded corpus.
+
+    Works and their citation pairs are replaced where the file has a newer copy.
+    Files already merged are skipped. The sync date moves only when no day is
+    missing between it and the last file.
+
+    \b
+    Example:
+      $ crossref-local db merge /data/crossref-days --min-free-gb 800 --yes \\
+          --dsn postgresql://loader@db-host:5433/crossref_2026
+    """
+    from .._build import merge_days, plan_merge
+
+    if dry_run:
+        plan = _run(plan_merge, folder, dsn, allow_store_server=allow_store_server)
+        click.echo(json.dumps(plan, indent=2, ensure_ascii=False))
+        return
+    _confirm(yes, min_free_gb, "this changes the corpus")
+    summary = _run(
+        merge_days,
+        folder,
+        dsn,
+        min_free_gb=min_free_gb,
+        disk_path=disk_path,
+        max_files=max_files,
+        vacuum=not no_vacuum,
+        memory=memory,
+        allow_store_server=allow_store_server,
+        progress=_say,
+    )
+    click.echo(json.dumps(summary, indent=2, ensure_ascii=False))
+    if summary["state"] in ("failed", "gap"):
+        reason = (
+            "Damaged files: delete them, fetch those days again, and merge again."
+            if summary["state"] == "failed"
+            else "Days are missing: " + ", ".join(summary["missing_days"]) + "."
+        )
+        _say(f"{reason} The sync date stays {summary['last_sync_date']}.")
+        sys.exit(_EXIT_STOPPED)
+
+
 @db_group.command("status")
 @_dsn
 @click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
@@ -313,6 +458,14 @@ def status_cmd(dsn, as_json):
     for failed in status["failed_parts"]:
         click.echo(f"  damaged: {failed['part']}: {failed['error']}")
     click.echo(f"citations {status['citations']:,}")
+    updates = status["updates"]
+    if updates["days"]:
+        click.echo(
+            f"updates  {updates['days']:,} days merged, the last {updates['last_day']}: "
+            f"{updates['new_works']:,} new works, {updates['updated_works']:,} updated"
+        )
+    for failed in updates.get("failed_days", ()):
+        click.echo(f"  damaged: {failed['day']}: {failed['error']}")
     click.echo(f"  {'size':<62} {'GB':>10} {'per row':>9} {'per work':>9}  (bytes)")
     for row in status["sizes"]:
         each, work = row["bytes_per_row"] or 0, row["bytes_per_work"] or 0

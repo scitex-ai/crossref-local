@@ -19,7 +19,14 @@ from typing import Any
 from .._core.normalize import DOI_MAX_BYTES, clean_item, reference_dois, work_values
 from .schema import EDGE_COLUMNS, PARTS, SKIPS, WORK_COLUMNS, edges_table, works_table
 
-__all__ = ["DamagedPartError", "copy_rows", "list_parts", "load_part"]
+__all__ = [
+    "DamagedPartError",
+    "PartReader",
+    "copy_rows",
+    "copy_skips",
+    "list_parts",
+    "load_part",
+]
 
 PATTERN = "*.jsonl.gz"
 
@@ -58,11 +65,21 @@ def _lines(path: Path) -> Iterator[tuple[int, bytes]]:
         raise DamagedPartError(f"{type(exc).__name__}: {exc}") from None
 
 
-class _Part:
-    """The state of loading one part: counters, skips and the open chunk."""
+class PartReader:
+    """Copies one part into two tables; keeps counters, skips and the open chunk."""
 
-    def __init__(self, conn: Any, part: str, citations: bool):
+    def __init__(
+        self,
+        conn: Any,
+        part: str,
+        citations: bool,
+        *,
+        works: str | None = None,
+        edges: str | None = None,
+    ):
         self.conn = conn
+        self.works_table = works or works_table()
+        self.edges_table = edges or edges_table()
         self.part = part
         self.citations = citations
         self.records = self.loaded = self.edges = 0
@@ -76,7 +93,7 @@ class _Part:
 
         self.skips.append((self.part, line, reason, safe(doi), safe(detail)))
 
-    def read(self, path: Path) -> None:
+    def read(self, path: Path, *, allow_empty: bool = False) -> None:
         for number, raw in _lines(path):
             if not raw.strip():
                 continue
@@ -85,7 +102,7 @@ class _Part:
             if len(self.chunk) >= _CHUNK:
                 self._flush()
         self._flush()
-        if not self.loaded:
+        if not self.loaded and (self.records or not allow_empty):
             why = f", first problem: {self.skips[0][2]}" if self.skips else ""
             raise DamagedPartError(f"no usable record in {self.records} lines{why}")
 
@@ -131,7 +148,7 @@ class _Part:
         try:
             with self.conn.transaction():
                 rows = (row for _, row, _ in kept)
-                copy_rows(self.conn, works_table(), WORK_COLUMNS, rows)
+                copy_rows(self.conn, self.works_table, WORK_COLUMNS, rows)
         except psycopg.Error as exc:
             if not _is_record_fault(exc):
                 raise
@@ -141,7 +158,7 @@ class _Part:
             for _, row, dois in kept
             for cited in dois
         ]
-        copy_rows(self.conn, edges_table(), EDGE_COLUMNS, edges)
+        copy_rows(self.conn, self.edges_table, EDGE_COLUMNS, edges)
         self.loaded += len(kept)
         self.edges += len(edges)
         self.chunk = []
@@ -151,7 +168,7 @@ class _Part:
         import psycopg
 
         sql = (
-            f"INSERT INTO {works_table()} ({', '.join(WORK_COLUMNS)}) "
+            f"INSERT INTO {self.works_table} ({', '.join(WORK_COLUMNS)}) "
             f"VALUES ({', '.join(['%s'] * len(WORK_COLUMNS))})"
         )
         kept = []
@@ -186,9 +203,13 @@ def copy_rows(
                 copy.write_row(row)
 
 
+def copy_skips(conn: Any, skips: list[tuple]) -> None:
+    copy_rows(conn, SKIPS, ("part", "line", "reason", "doi", "detail"), skips)
+
+
 def load_part(conn: Any, folder: Path, part: str, citations: bool) -> dict[str, Any]:
     """Load one part, or record it as failed. Returns what happened."""
-    state = _Part(conn, part, citations)
+    state = PartReader(conn, part, citations)
     try:
         with conn.transaction():
             # The row lock makes a second loader of this part wait, then see
@@ -199,8 +220,7 @@ def load_part(conn: Any, folder: Path, part: str, citations: bool) -> dict[str, 
             if status == "done":
                 return {"part": part, "status": "done", "records": 0}
             state.read(Path(folder) / part)
-            columns = ("part", "line", "reason", "doi", "detail")
-            copy_rows(conn, SKIPS, columns, state.skips)
+            copy_skips(conn, state.skips)
             conn.execute(
                 f"UPDATE {PARTS} SET status = 'done', records = %s, loaded = %s, "
                 "edges = %s, skipped = %s, notes = %s, error = NULL, "

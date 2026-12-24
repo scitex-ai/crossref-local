@@ -34,18 +34,18 @@ from .space import SpaceGuard
 from .status import summarize
 from .target import BuildRefusedError, check_dsn, describe, open_target
 
-__all__ = ["finish_corpus", "run_steps"]
+__all__ = ["finish_corpus", "open_stores", "remove_duplicates", "run_steps"]
 
 _FETCH = 500
 
 
-def _remove_duplicates(conn: Any) -> str:
+def remove_duplicates(
+    conn: Any, works: str, edges: str, *, citations: bool, part: str | None = None
+) -> int:
     """Keep the most recently indexed copy of each DOI, and its citations.
 
-    Runs before the primary key, which could not be built over duplicates. The
-    copies removed are listed with the skipped records.
+    The copies removed are listed with the skipped records. Returns their number.
     """
-    works, edges = works_table(), edges_table()
     with conn.transaction():
         conn.execute(
             "CREATE TEMP TABLE twice ON COMMIT DROP AS "
@@ -54,7 +54,7 @@ def _remove_duplicates(conn: Any) -> str:
         conn.execute("ANALYZE twice")
         dois = conn.execute("SELECT count(*) FROM twice").fetchone()[0]
         if not dois:
-            return "none"
+            return 0
         conn.execute(
             f"""
             CREATE TEMP TABLE surplus ON COMMIT DROP AS
@@ -76,13 +76,23 @@ def _remove_duplicates(conn: Any) -> str:
             f"DELETE FROM {works} w USING surplus s WHERE w.ctid = s.tid"
         ).rowcount
         conn.execute(
-            f"INSERT INTO {SKIPS} (reason, doi, detail) SELECT 'duplicate_doi', "
+            f"INSERT INTO {SKIPS} (part, reason, doi, detail) SELECT %s, 'duplicate_doi', "
             "_record, 'older copy, indexed ' || coalesce(stamp, 'at an unknown time') "
-            "FROM surplus"
+            "FROM surplus",
+            (part,),
         )
-        if read_meta(conn).get("citations") == "True":
+        if citations:
             _rebuild_edges(conn, works, edges)
-        return f"{removed} older copies of {dois} DOIs removed"
+        return removed
+
+
+def _remove_duplicates(conn: Any) -> str:
+    """Runs before the primary key, which could not be built over duplicates."""
+    citations = read_meta(conn).get("citations") == "True"
+    removed = remove_duplicates(
+        conn, works_table(), edges_table(), citations=citations
+    )
+    return f"{removed} older copies removed" if removed else "none"
 
 
 def _rebuild_edges(conn: Any, works: str, edges: str) -> None:
@@ -131,7 +141,7 @@ def _analyze(conn: Any) -> str:
     return ""
 
 
-def _open_stores(dsn: str) -> dict[str, Any]:
+def open_stores(dsn: str) -> dict[str, Any]:
     """The five collections of ``dsn`` itself, whatever SCITEX_STORE_DSN says."""
     from scitex_dev.store import Store, StoreTarget, WriterPolicy
 
@@ -154,7 +164,7 @@ def _record_coverage(conn: Any, dsn: str) -> str:
     from .._core.stats import COVERAGE_KEY, refresh_stats
 
     summary = summarize(conn)
-    stores = _open_stores(dsn)
+    stores = open_stores(dsn)
     try:
         counts = refresh_stats(
             stores["corpus_stats"],

@@ -30,12 +30,14 @@ from scitex_dev.store import FieldKind
 from .._core.store import CITATIONS, WORKS
 
 __all__ = [
+    "DAYS",
     "EDGE_COLUMNS",
     "META",
     "PARTS",
     "SKIPS",
     "STEPS",
     "WORK_COLUMNS",
+    "create_day_table",
     "create_load_tables",
     "edges_table",
     "index_statements",
@@ -50,6 +52,7 @@ META = "crossref_load_meta"
 PARTS = "crossref_load_parts"
 SKIPS = "crossref_load_skips"
 STEPS = "crossref_load_steps"
+DAYS = "crossref_load_days"
 
 #: Load order of the columns: fixed 8-byte ones first (no padding), the short
 #: text next, the long text and the JSON last.
@@ -106,6 +109,27 @@ CREATE TABLE {STEPS} (
 """
 
 
+#: One row per merged day file. ``new``, ``updated`` and the edge counts add up
+#: over repeated merges of a day, so the totals of the corpus follow from them.
+_DAYS_DDL = f"""
+CREATE TABLE IF NOT EXISTS {DAYS} (
+    day DATE PRIMARY KEY,
+    bytes BIGINT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('done', 'failed')),
+    records BIGINT NOT NULL DEFAULT 0,
+    new_works BIGINT NOT NULL DEFAULT 0,
+    updated_works BIGINT NOT NULL DEFAULT 0,
+    kept_works BIGINT NOT NULL DEFAULT 0,
+    edges_added BIGINT NOT NULL DEFAULT 0,
+    edges_removed BIGINT NOT NULL DEFAULT 0,
+    skipped BIGINT NOT NULL DEFAULT 0,
+    notes JSONB NOT NULL DEFAULT '{{}}',
+    error TEXT,
+    finished_at TIMESTAMPTZ
+)
+"""
+
+
 def _dialect() -> Any:
     from scitex_dev.store._dialect import get_dialect
 
@@ -141,6 +165,11 @@ def write_meta(conn: Any, values: dict[str, Any]) -> None:
             "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
             (key, str(value)),
         )
+
+
+def create_day_table(conn: Any) -> None:
+    """Made by the first merge, not by the load, so older corpora get it too."""
+    conn.execute(_DAYS_DDL)
 
 
 def create_load_tables(conn: Any) -> str:
