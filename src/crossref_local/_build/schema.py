@@ -44,6 +44,8 @@ __all__ = [
     "read_meta",
     "store_shape_statements",
     "tables_exist",
+    "title_index",
+    "title_key",
     "works_table",
     "write_meta",
 ]
@@ -266,6 +268,39 @@ def index_statements() -> list[tuple[str, str]]:
                     (name, f'CREATE INDEX "{name}" ON {table} ("{column}"){only}')
                 )
     return wanted + text
+
+
+def title_key(column: str, collation: str) -> str:
+    """SQL for a title without case and punctuation, to compare titles by.
+
+    The collation is named because the rule for what a letter is depends on it.
+    Under ``C``, the default of many containers, a Japanese or Russian title has
+    no letters at all, and all of them would get the same key.
+    """
+    return (
+        f"lower(regexp_replace({column} COLLATE \"{collation}\", "
+        "'[^[:alnum:]]+', ' ', 'g'))"
+    )
+
+
+def title_index(conn: Any) -> tuple[str, str] | None:
+    """``(collation, DDL)`` of the index for exact titles, or None.
+
+    It holds 8 bytes per title instead of the title: some titles are longer than
+    an index entry may be. A lookup therefore has to compare ``title_key`` too.
+    """
+    row = conn.execute(
+        "SELECT collname FROM pg_collation "
+        "WHERE collname IN ('pg_c_utf8', 'C.utf8', 'C.UTF-8') "
+        "ORDER BY collname <> 'pg_c_utf8', collname LIMIT 1"
+    ).fetchone()
+    if row is None:
+        return None
+    works = works_table()
+    return row[0], (
+        f"CREATE INDEX {works}_title_key_idx ON {works} "
+        f"(hashtextextended({title_key('title', row[0])}, 0)) WHERE title <> ''"
+    )
 
 
 # EOF

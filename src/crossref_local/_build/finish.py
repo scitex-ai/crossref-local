@@ -24,6 +24,7 @@ from .schema import (
     STEPS,
     edges_table,
     index_statements,
+    title_index,
     read_meta,
     store_shape_statements,
     tables_exist,
@@ -209,6 +210,16 @@ def _record_coverage(conn: Any, dsn: str) -> str:
     return f"{counts['works']:,} works, {counts['citations']:,} citations"
 
 
+def _index_titles(conn: Any) -> str:
+    wanted = title_index(conn)
+    if wanted is None:
+        return "left out: this server has no UTF-8 collation of its own"
+    collation, ddl = wanted
+    conn.execute(ddl)
+    write_meta(conn, {"title_collation": collation})
+    return collation
+
+
 def _steps(dsn: str) -> list[tuple[str, Callable[[Any], str]]]:
     def index(ddl: str) -> Callable[[Any], str]:
         def build(conn: Any) -> str:
@@ -222,6 +233,7 @@ def _steps(dsn: str) -> list[tuple[str, Callable[[Any], str]]]:
         ("store columns", _add_store_columns),
         ("vacuum", _vacuum),
         *((f"index {name}", index(ddl)) for name, ddl in index_statements()),
+        ("index of exact titles", _index_titles),
         ("analyze", _analyze),
         ("coverage", lambda conn: _record_coverage(conn, dsn)),
     ]

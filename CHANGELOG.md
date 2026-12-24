@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CrossRef's yearly public data file in a PostgreSQL database of its own.
   Interruptible at any point; damaged parts and skipped records are recorded
   with the reason; stops before free disk space falls below `--min-free-gb`.
+- Bulk-loaded corpora get an index for exact titles, without case and
+  punctuation. The key keeps the letters of every script, also on a server
+  whose own locale is C.
 - `crossref-local db fetch | merge` — keeps such a corpus current: one file per
   day of changed works from the REST API, merged with their citation pairs. The
   sync date moves only when no day is missing.

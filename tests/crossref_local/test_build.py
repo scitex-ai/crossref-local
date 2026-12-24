@@ -672,6 +672,45 @@ def test_citations_are_looked_up_through_an_index(corpus, column):
     assert f"{EDGES}_{column}_idx" in plan
 
 
+def test_an_exact_title_is_looked_up_through_an_index(corpus):
+    # Arrange
+    from crossref_local._build import schema
+
+    collation = query(
+        corpus, f"SELECT value FROM {schema.META} WHERE key = 'title_collation'"
+    )[0][0]
+    key, wanted = (schema.title_key(x, collation) for x in ("title", "'A title'"))
+    sql = (
+        f"EXPLAIN SELECT doi FROM {WORKS} WHERE title <> '' AND {key} = {wanted} "
+        f"AND hashtextextended({key}, 0) = hashtextextended({wanted}, 0)"
+    )
+    # Act
+    plan = "\n".join(row[0] for row in query(corpus, sql))
+    # Assert
+    assert f"{WORKS}_title_key_idx" in plan
+
+
+@pytest.mark.parametrize(
+    "title, key",
+    [
+        ("遠隔操作の品質：測定", "遠隔操作の品質 測定"),
+        ("Über–Größe, naïve β-test", "über größe naïve β test"),
+        ("Квантовая теория", "квантовая теория"),
+    ],
+)
+def test_the_title_key_keeps_letters_of_every_script(corpus, title, key):
+    # Arrange
+    from crossref_local._build import schema
+
+    collation = query(
+        corpus, f"SELECT value FROM {schema.META} WHERE key = 'title_collation'"
+    )[0][0]
+    # Act
+    made = query(corpus, f"SELECT {schema.title_key(repr(title), collation)}")
+    # Assert
+    assert made == [(key,)]
+
+
 def test_the_coverage_is_readable_by_a_server(corpus):
     # Arrange
     from crossref_local._core.stats import read_coverage
