@@ -120,7 +120,7 @@ crossref-local update-db [OPTIONS]
 
 | Option | Description |
 |--------|-------------|
-| `--since YYYY-MM-DD` | Override start date (default: last recorded sync) |
+| `--since YYYY-MM-DD` | Start date (default: last recorded sync; required when none is recorded) |
 | `--dry-run` | Preview only — no API calls that write, no store changes |
 | `-y`, `--yes` | **Required** for a real run (non-interactive contract) |
 | `--quiet` | Minimal stdout, for cron |
