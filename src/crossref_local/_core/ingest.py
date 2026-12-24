@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import logging
+import scitex_logging as slogging
 import os
 import sys
 import time
@@ -74,7 +74,7 @@ DEFAULT_ROWS = 1000
 #: so batching is worth ~9x on this workload (measured upstream).
 BATCH_SIZE = 500
 
-logger = logging.getLogger(__name__)
+logger = slogging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -416,11 +416,7 @@ def differential_update(
 
 def main(argv: "Optional[list[str]]" = None) -> None:
     """Command-line entry point (``python -m crossref_local._core.ingest``)."""
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(message)s",
-        handlers=[logging.StreamHandler(sys.stdout)],
-    )
+    slogging.set_level("info")
     parser = argparse.ArgumentParser(
         description="Incremental CrossRef store update (REST API)"
     )
@@ -450,7 +446,8 @@ def main(argv: "Optional[list[str]]" = None) -> None:
         dry_run=args.dry_run,
     )
 
-    print(json.dumps(stats, indent=2))
+    # The stats JSON is the command's product: prefix-free on stdout.
+    slogging.getPlainConsole(__name__).emit(json.dumps(stats, indent=2))
 
 
 if __name__ == "__main__":

@@ -60,6 +60,7 @@ dev = [
     "fastmcp>=2.0.0",
     "matplotlib>=3.7",
     "networkx>=3.0",
+    "pydantic>=2.0",
     "pytest-asyncio>=0.21",
     "pytest-cov>=4.0",
     "pytest>=7.0",
@@ -76,6 +77,7 @@ mcp = [
 ]
 api = [
     "fastapi>=0.100",
+    "pydantic>=2.0",
     "uvicorn>=0.20",
 ]
 docs = [

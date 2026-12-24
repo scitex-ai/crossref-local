@@ -96,6 +96,8 @@ _STORE_OPTIONAL_TEST_MODULES = frozenset(
         # Reads the repo's own source layout.
         "test_audit",
         "test_paths_runtime",
+        # Imports the package in a child interpreter and prints os.environ.
+        "test_dotenv_loading",
         # Lints the bundled skill markdown.
         "test_skills_quality",
         # `py_compile` smoke over examples/*.py — never executes them.

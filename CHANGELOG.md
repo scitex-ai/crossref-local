@@ -17,6 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in a `.env`, export them in your shell instead. Requires
   `scitex-config>=0.4.2`, which reads no `.env` at all.
 
+### Fixed
+- `scitex-dev ecosystem audit-all crossref-local` reports 0 errors (it reported 53).
+  - Optional server and MCP imports are guarded and name their extra: fastapi, pydantic and uvicorn come from `[api]`, fastmcp from `[mcp]`. `[api]` and `[dev]` now declare pydantic.
+  - The impact-factor moving average no longer needs numpy.
+  - Output goes through scitex-logging instead of `print`, Rich `Console.print` and stdlib `logging`. Tables and panels are rendered to text and emitted on the stdout console. `python -m crossref_local._core.ingest` prints its JSON stats as a prefix-free line.
+- `completion` subcommands follow the CLI conventions:
+  - `install` and `uninstall` take `--dry-run`;
+  - `uninstall` takes `--yes`;
+  - `status` takes `--json`;
+  - `completion print --shell X` replaces the noun leaves `bash` / `zsh` / `fish`, which remain as hidden aliases.
+
 ## [0.9.0] - 2026-08-30
 
 The corpus moves off the embedded file-backed database engine and into the

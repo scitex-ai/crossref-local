@@ -3,8 +3,13 @@
 import tempfile
 from typing import Optional
 
-from fastapi import APIRouter, Query, HTTPException, Request
-from fastapi.responses import FileResponse
+try:
+    from fastapi import APIRouter, Query, HTTPException, Request
+    from fastapi.responses import FileResponse
+except ImportError as _exc:  # optional capability
+    raise ImportError(
+        "This feature needs the optional extra: pip install 'crossref-local[api]'"
+    ) from _exc
 
 from .. import cache
 from .._cache.utils import sanitize_name
