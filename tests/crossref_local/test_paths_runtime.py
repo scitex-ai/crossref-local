@@ -34,7 +34,7 @@ def scitex_dir_env(tmp_path):
 
 
 def test_import_does_not_break():
-    """Import must succeed with .env-respect + migration hooks active."""
+    """Import must succeed with the migration hook active."""
     # Arrange
     import importlib
 

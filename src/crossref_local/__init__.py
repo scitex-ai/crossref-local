@@ -65,29 +65,6 @@ Modules:
 from __future__ import annotations
 
 # ============================================================================
-# .env-respect: walk up from CWD to $HOME, loading every .env we find.
-# Runs as the very first thing on import so downstream config readers
-# (env vars consumed in _core.config etc.) see project-local overrides.
-# ============================================================================
-try:
-    from pathlib import Path as _Path
-
-    # scitex-config exposes both ``PriorityConfig`` (the class) and
-    # ``load_dotenv`` (the parent-walking helper that landed on develop
-    # at eb9507e1 with ``walk_up`` + ``stop_at`` kwargs). Use the helper
-    # as a classmethod when available, fall back to the module-level
-    # function otherwise — same call signature either way.
-    from scitex_config import PriorityConfig as _PC
-
-    _loader = getattr(_PC, "load_dotenv", None)
-    if _loader is None:
-        from scitex_config import load_dotenv as _loader  # type: ignore[no-redef]
-    _loader(walk_up=True, stop_at=str(_Path.home()))
-    del _PC, _Path, _loader
-except Exception:
-    pass
-
-# ============================================================================
 # Runtime-state migration: move legacy ~/.scitex/crossref-local/<sub>/ entries
 # into ~/.scitex/crossref-local/runtime/<sub>/ on first import. One-shot,
 # best-effort — never blocks import.

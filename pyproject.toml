@@ -35,7 +35,10 @@ classifiers = [
 dependencies = [
     "click>=8.0",
     "rich>=13.0",
-    "scitex-config>=0.3.0",
+    # crossref_local no longer imports scitex_config, but scitex-dev does.
+    # Before 0.4.0 that import copied ~/.env into os.environ, and before 0.4.2
+    # it still read SCITEX_DIR from .env, so keep the floor where none is read.
+    "scitex-config>=0.4.2",
     # HARD dependency, not an extra. The corpus lives in the fleet's shared
     # store and `scitex_dev.store` is the only way this package reads or
     # writes anything — there is no second storage path to fall back to, so
@@ -59,7 +62,8 @@ dev = [
     "networkx>=3.0",
     "pydantic>=2.0",
     "pytest-asyncio>=0.21",
-    "pytest-cov>=4.0",
+    "coverage[toml]>=7.13.0",  # patch = ["subprocess"] below
+    "pytest-cov>=7.0.0",
     "pytest>=7.0",
     "pyvis>=0.3",
     "uvicorn>=0.20",
@@ -116,6 +120,7 @@ asyncio_mode = "auto"
 parallel = true
 source = ["crossref_local"]
 concurrency = ["multiprocessing", "thread"]
+patch = ["subprocess"]
 
 [tool.coverage.paths]
 source = ["src/crossref_local", "*/site-packages/crossref_local"]
