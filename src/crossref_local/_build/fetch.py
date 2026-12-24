@@ -46,8 +46,9 @@ from .target import BuildRefusedError
 
 __all__ = ["day_file", "fetch_days", "parse_day"]
 
-#: Works in one cursor listing: 200 requests, some ten minutes.
-SLICE_MAX = 200_000
+#: Works in one cursor listing: 20 requests, some minutes. A listing that lost
+#: works is read again as a whole, so small ones waste little.
+SLICE_MAX = 20_000
 
 ROWS = 1_000
 
@@ -55,7 +56,7 @@ ROWS = 1_000
 _LISTING_TRIES = 3
 
 #: A listing of fewer works that keeps breaking is not cut any further.
-SPLIT_MIN = 20_000
+SPLIT_MIN = 2_000
 
 #: Empty pages in a row before a listing counts as broken.
 _EMPTY_PAGES = 3
