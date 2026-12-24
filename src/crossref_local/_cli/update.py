@@ -28,7 +28,9 @@ _HELP_SUMMARY = "Incrementally update the local corpus from the CrossRef API."
 _HELP_DESCRIPTION = (
     "Fetches works newer than the recorded last sync date from the "
     "CrossRef REST API (deep-paged) and upserts them into the store, "
-    "then refreshes the crossref_corpus_stats exact-count cache.",
+    "then refreshes the crossref_corpus_stats exact-count cache. When no "
+    "sync date is recorded it stops and asks for --since: pass the date up "
+    "to which the corpus is complete.",
     "Non-interactive: a real (non --dry-run) run requires --yes/-y and "
     "refuses otherwise (exit 2).",
 )
@@ -62,7 +64,7 @@ except ImportError:  # pragma: no cover — old scitex-dev without help_spec
 @click.option(
     "--since",
     default=None,
-    help="Override start date (YYYY-MM-DD). Default: last recorded sync.",
+    help="Start date (YYYY-MM-DD). Default: last recorded sync; required if none.",
 )
 @click.option(
     "--dry-run",
