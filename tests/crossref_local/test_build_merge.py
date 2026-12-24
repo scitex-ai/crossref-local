@@ -433,6 +433,14 @@ def test_a_merge_in_slices_moves_the_date_at_the_end(base):
 _WORKS = 6_000
 
 
+def _later(generator, numbers):
+    """Works CrossRef touched after the parts were written."""
+    for number in numbers:
+        item = generator.work(number)
+        item["indexed"]["timestamp"] += 10**9
+        yield item
+
+
 @pytest.fixture(scope="module")
 def generated(tmp_path_factory):
     """Parts of ``_WORKS`` works, and two days that change half of them."""
@@ -440,12 +448,7 @@ def generated(tmp_path_factory):
     old, new = Generator(1, _WORKS), Generator(2, _WORKS)
     write_part(root / "parts" / "0.jsonl.gz", map(old.work, range(_WORKS)))
     for n in range(2):
-        records = []
-        for k in range(n, _WORKS + 500, 4):
-            item = new.work(k)
-            item["indexed"]["timestamp"] += 10**9
-            records.append(item)
-        write_day(root / "days", n, records)
+        write_day(root / "days", n, _later(new, range(n, _WORKS + 500, 4)))
     return root
 
 
