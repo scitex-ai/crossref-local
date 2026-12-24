@@ -24,7 +24,7 @@ Pulls `click>=8.0`, `rich>=13.0`, and `scitex-dev>=0.57.0`.
 The corpus lives in a PostgreSQL-backed store resolved by
 `scitex_dev.store.host_store()`. Refresh it from the CrossRef REST API, or
 build a whole one from the yearly public data file with `crossref-local db
-build` (see [10_cli.md](10_cli.md)):
+build` (see [18_bulk-load.md](18_bulk-load.md)):
 
 ```bash
 crossref-local update-db --yes     # changes since the recorded sync date

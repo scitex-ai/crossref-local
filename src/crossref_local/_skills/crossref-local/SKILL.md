@@ -69,3 +69,4 @@ This package does not ship as a submodule of the `scitex` umbrella.
 ## Environment
 
 - [12_env-vars.md](12_env-vars.md) — SCITEX_* env vars read by crossref-local at runtime
+- [18_bulk-load.md](18_bulk-load.md) — build a new corpus from the yearly public data file
