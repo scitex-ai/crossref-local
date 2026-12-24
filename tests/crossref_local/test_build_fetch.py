@@ -203,6 +203,21 @@ def test_a_listing_that_keeps_breaking_is_cut_in_halves(tmp_path):
     )
 
 
+def test_two_readings_that_lose_different_works_make_a_whole_day(tmp_path):
+    # Arrange — requests 2-4 are the first reading (1,000, 999 and 300 works),
+    # then an empty page three times; request 8 starts the second reading.
+    faults = {3: _drop_an_item, 8: _drop_an_item}
+    with CrossrefServer(works(2_300, DAYS[:1]), faults) as server:
+        # Act
+        run(server, tmp_path, until=DAYS[0])
+        starts = [r for r in server.requests if r.get("cursor") == "*"]
+    # Assert
+    assert (len(starts), dois(tmp_path / "2026-03-01.jsonl.gz")) == (
+        2,
+        expected(server, DAYS[0]),
+    )
+
+
 def test_the_number_of_tries_is_bounded(tmp_path):
     # Arrange
     faults = dict.fromkeys(range(1, 99), (503, {}, b""))

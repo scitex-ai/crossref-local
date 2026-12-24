@@ -20,7 +20,9 @@ that total can only fall while we read; the work then comes with the later day.
 CrossRef sometimes sends a page that is short, or empty, before the end of a
 listing (seen in 2 of the first 4 real days, 2026-12-25). So a listing ends at the
 announced number of works, not at the first short page. An empty page is asked for
-again; a listing that keeps breaking is cut in halves, down to ``SPLIT_MIN`` works.
+again. A listing that ends with works missing is read again and only the missing
+works are added, since every reading may lose different ones; one that keeps
+breaking is cut in halves, down to ``SPLIT_MIN`` works.
 """
 
 from __future__ import annotations
@@ -148,10 +150,15 @@ class _Day:
         return True
 
     def listing(self, created: str, path: Path) -> None:
-        """Read one listing into ``path``; from the start again if it breaks."""
+        """Read one listing into ``path``; read it again for what is missing."""
+        self.partial.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.unlink(missing_ok=True)  # left by a run that was stopped
+        kept: set[str] = set()
         for attempt in range(1, _LISTING_TRIES + 1):
             try:
-                self._read_listing(created, path)
+                self._read_listing(created, temporary, kept)
+                _publish(temporary, path)
                 return
             except IncompleteFeedError as exc:
                 if attempt == _LISTING_TRIES:
@@ -161,11 +168,10 @@ class _Day:
                     ) from None
                 self.api.say(f"{self.day}: {exc} Starting this listing again.")
 
-    def _read_listing(self, created: str, path: Path) -> None:
-        self.partial.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_name(path.name + ".tmp")
+    def _read_listing(self, created: str, temporary: Path, kept: set[str]) -> None:
+        """Add the listing's works to ``temporary``, except those in ``kept``."""
         cursor, announced, dois, empty = "*", None, set(), 0
-        with gzip.open(temporary, "wb", compresslevel=6) as out:
+        with gzip.open(temporary, "ab", compresslevel=6) as out:
             while True:
                 try:
                     message = self.api.message(
@@ -183,8 +189,11 @@ class _Day:
                     announced = self._announced(message)
                 before = len(dois)
                 for item in items:
-                    dois.add(normalize_doi(item.get("DOI") or ""))
-                    out.write(_line(item))
+                    doi = normalize_doi(item.get("DOI") or "")
+                    dois.add(doi)
+                    if doi not in kept:
+                        kept.add(doi)
+                        out.write(_line(item))
                 if len(items) < ROWS and len(dois) >= announced:
                     break
                 if not items:
@@ -199,11 +208,11 @@ class _Day:
                 cursor = message.get("next-cursor")
                 if not cursor:
                     raise IncompleteFeedError("CrossRef sent no cursor to go on with.")
-        if len(dois) < announced:
+        if len(kept) < announced:
             raise IncompleteFeedError(
-                f"CrossRef announced {announced:,} works but sent {len(dois):,}."
+                f"CrossRef announced {announced:,} works but sent {len(dois):,}"
+                f" ({len(kept):,} with the readings before)."
             )
-        _publish(temporary, path)
 
     def fetch(self, target: Path) -> int:
         """Write the whole day to ``target``. Returns the number of lines."""
