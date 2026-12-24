@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `status` takes `--json`;
   - `completion print --shell X` replaces the noun leaves `bash` / `zsh` / `fish`, which remain as hidden aliases.
 
+### Changed
+
+- CI: the docs check can run on GitHub's own machines when the organization
+  variable `CI_CHECKS_RUNS_ON` says so. Releases stay on our runners.
+
 ## [0.9.0] - 2026-08-30
 
 The corpus moves off the embedded file-backed database engine and into the
