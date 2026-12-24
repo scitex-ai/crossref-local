@@ -7,7 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `crossref-local db build | build-index | status` — builds a new corpus from
+  CrossRef's yearly public data file in a PostgreSQL database of its own.
+  Interruptible at any point; damaged parts and skipped records are recorded
+  with the reason; stops before free disk space falls below `--min-free-gb`.
+- `crossref_local._core.stats.read_coverage()` — source, cut-off date, parts and
+  records of a bulk-loaded corpus.
+
 ### Changed (breaking)
+- `update-db` stops with an error when no sync date is recorded and no `--since`
+  is given. It used to fetch the last 7 days only and record the corpus as
+  current, hiding every older change.
+- `update-db` fails when the CrossRef feed ends early (it used to record the
+  run as complete), and a run started after the recorded sync date no longer
+  moves that date over the gap.
 - `import crossref_local` no longer reads `.env` files. It used to walk
   `.env` files from cwd up to `$HOME` and copy every entry into `os.environ`,
   credentials included, and subprocesses inherited them. SciTeX packages do
@@ -17,7 +31,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in a `.env`, export them in your shell instead. Requires
   `scitex-config>=0.4.2`, which reads no `.env` at all.
 
+### Changed
+- New stores get no index on the works' title, journal, ISSN, year and type or
+  on the citing year: no query uses them, and a very long title could not be
+  stored under one. Existing stores keep theirs.
+
 ### Fixed
+- NUL characters, lone surrogates, explicit nulls and odd dates in a CrossRef
+  record no longer stop an update.
+- The sync date is the UTC date at the start of the run, not the local one.
 - `scitex-dev ecosystem audit-all crossref-local` reports 0 errors (it reported 53).
   - Optional server and MCP imports are guarded and name their extra: fastapi, pydantic and uvicorn come from `[api]`, fastmcp from `[mcp]`. `[api]` and `[dev]` now declare pydantic.
   - The impact-factor moving average no longer needs numpy.

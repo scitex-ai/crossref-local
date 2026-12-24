@@ -59,8 +59,9 @@ block below has a 6m55s MCP-driven demo video.
 The corpus lives in the fleet's shared store — one PostgreSQL-backed store
 per host, resolved by `scitex_dev.store.host_store()`. `crossref-local` is a
 thin facade over its `works`, `citations` and `journals` collections: no
-database file to place, no path to configure, no download step.
-`crossref-local update-db` is the only producer of state.
+database file to place, no path to configure. `crossref-local db build` makes
+a whole corpus from CrossRef's yearly public data file, in a database of its
+own; `crossref-local update-db` keeps a corpus current.
 
 [![PyPI version](https://badge.fury.io/py/crossref-local.svg)](https://badge.fury.io/py/crossref-local)
 [![Documentation](https://readthedocs.org/projects/crossref-local/badge/?version=latest)](https://crossref-local.readthedocs.io/en/latest/)
@@ -114,13 +115,14 @@ git clone https://github.com/ywatanabe1989/crossref-local
 cd crossref-local && make install
 ```
 
-Store setup — nothing to download, nothing to build:
+Store setup:
 ```bash
 # 1. The corpus lives in this host's shared store. scitex-dev resolves it
 #    from SCITEX_STORE_DSN; leave it unset to use this host's own store.
 export SCITEX_STORE_DSN=...   # optional override
 
-# 2. Populate / refresh incrementally from the CrossRef REST API
+# 2. Refresh incrementally from the CrossRef REST API. On a store with no
+#    recorded sync date, say from when: --since YYYY-MM-DD
 crossref-local update-db --yes
 
 # 3. Refresh the exact-count cache that `status` and `info()` read
@@ -128,8 +130,28 @@ crossref-local sync-stats
 ```
 
 `update-db` pages the CrossRef REST API from the last recorded sync date and
-upserts what it finds, so it is both the initial fill and the ongoing
-refresh. Run it under cron with `--yes --quiet`.
+upserts what it finds. With no recorded date and no `--since` it stops: a
+guessed range would leave older changes out unnoticed. Run it under cron with
+`--yes --quiet`.
+
+The whole corpus (about 180 million works) comes from CrossRef's yearly
+public data file, a folder of `*.jsonl.gz` parts, loaded into a **new**
+PostgreSQL 16+ database:
+
+```bash
+createdb --template=template0 --encoding=UTF8 --locale=C crossref_2026
+
+crossref-local db build /data/crossref-2026 --cutoff 2026-03-01 \
+    --dsn postgresql://loader@db-host:5433/crossref_2026 \
+    --min-free-gb 800 --yes          # run it again after any interruption
+crossref-local db status --dsn postgresql://loader@db-host:5433/crossref_2026
+
+# Serve it, then apply the changes since the cut-off date
+export SCITEX_STORE_DSN=postgresql://loader@db-host:5433/crossref_2026
+crossref-local update-db --yes
+```
+
+`--dsn` has no default, and the server of the shared store is refused.
 
 </details>
 

@@ -63,6 +63,10 @@ that prepended `vendor/dois2sqlite` to `sys.path` to borrow that project's
 row model. Both detours existed to agree with a file format; there is no
 file and no bulk loader to agree with.
 
+*Update, December 2026:* a bulk loader exists again (`crossref_local._build`,
+`crossref-local db build`). It fills these same collections, in a new database,
+from the yearly public data file; the REST API cannot supply a whole corpus.
+
 ## Consequences
 
 **Search is served by the store's own index.** `scitex_dev.store` 0.57.0
