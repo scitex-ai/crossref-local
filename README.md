@@ -120,7 +120,9 @@ Store setup — nothing to download, nothing to build:
 #    from SCITEX_STORE_DSN; leave it unset to use this host's own store.
 export SCITEX_STORE_DSN=...   # optional override
 
-# 2. Populate / refresh incrementally from the CrossRef REST API
+# 2. First run: say from which date on the store needs the works
+crossref-local update-db --yes --since 2026-03-01
+#    Later runs continue from the last recorded sync date
 crossref-local update-db --yes
 
 # 3. Refresh the exact-count cache that `status` and `info()` read
@@ -128,8 +130,9 @@ crossref-local sync-stats
 ```
 
 `update-db` pages the CrossRef REST API from the last recorded sync date and
-upserts what it finds, so it is both the initial fill and the ongoing
-refresh. Run it under cron with `--yes --quiet`.
+upserts what it finds. When no date is recorded, it stops and asks for
+`--since`: it never guesses, because every older change would be skipped for
+good. Run it under cron with `--yes --quiet`.
 
 </details>
 

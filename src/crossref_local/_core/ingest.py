@@ -46,7 +46,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Callable, Optional, TYPE_CHECKING
 
 from .store import sync_state_store, works_store
@@ -304,7 +304,7 @@ def differential_update(
     ----------
     since : str, optional
         Override start date (``YYYY-MM-DD``). Defaults to the recorded
-        watermark, else the last 7 days.
+        watermark.
     rows : int
         API page size.
     mailto : str
@@ -323,17 +323,27 @@ def differential_update(
     dict
         Statistics: ``records_upserted``, ``elapsed_seconds``,
         ``last_sync_date`` (and ``dry_run`` when applicable).
+
+    Raises
+    ------
+    ValueError
+        No ``since`` was given and no watermark is recorded. Guessing a date
+        would skip every older change for good, because a successful run then
+        records today as the watermark.
     """
     sync = sync_store if sync_store is not None else sync_state_store()
 
-    # Resolve start date: explicit `since` > recorded watermark > 7d ago.
+    # Resolve start date: explicit `since` > recorded watermark. Never guess.
     if since is None:
         since = get_last_sync_date(sync)
         if since:
             logger.info("Last sync date: %s", since)
     if since is None:
-        since = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
-        logger.info("No sync history — defaulting to last 7 days (%s)", since)
+        raise ValueError(
+            "no last sync date is recorded in this store, so the start date "
+            "is unknown. Pass --since YYYY-MM-DD: the date up to which the "
+            "corpus is known to be complete."
+        )
 
     today = datetime.now().strftime("%Y-%m-%d")
     start_time = time.time()
@@ -422,7 +432,8 @@ def main(argv: "Optional[list[str]]" = None) -> None:
     )
     parser.add_argument(
         "--since", type=str, default=None,
-        help="Override start date (YYYY-MM-DD). Default: read from the store.",
+        help="Start date (YYYY-MM-DD). Default: the last sync date recorded in "
+        "the store; required when none is recorded.",
     )
     parser.add_argument(
         "--rows", type=int, default=DEFAULT_ROWS,

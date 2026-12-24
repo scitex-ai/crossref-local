@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `scitex-config>=0.4.2`, which reads no `.env` at all.
 
 ### Fixed
+- `update-db` without a recorded last sync date now stops and asks for
+  `--since`. It used to start seven days back and then record today as the
+  last sync, so older changes were skipped for good.
 - `scitex-dev ecosystem audit-all crossref-local` reports 0 errors (it reported 53).
   - Optional server and MCP imports are guarded and name their extra: fastapi, pydantic and uvicorn come from `[api]`, fastmcp from `[mcp]`. `[api]` and `[dev]` now declare pydantic.
   - The impact-factor moving average no longer needs numpy.

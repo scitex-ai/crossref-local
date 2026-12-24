@@ -62,7 +62,8 @@ except ImportError:  # pragma: no cover — old scitex-dev without help_spec
 @click.option(
     "--since",
     default=None,
-    help="Override start date (YYYY-MM-DD). Default: last recorded sync.",
+    help="Start date (YYYY-MM-DD). Default: last recorded sync; required "
+    "when none is recorded.",
 )
 @click.option(
     "--dry-run",

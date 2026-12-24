@@ -99,7 +99,7 @@ the repo root with `make mcp-install`, `make mcp-status`, `make mcp-logs`.
 ```bash
 make install          # install the package
 make status           # check the store resolves
-crossref-local update-db   # pull recent works into the store
+crossref-local update-db --yes --since 2026-03-01   # first run: give the start date
 make test
 ```
 
