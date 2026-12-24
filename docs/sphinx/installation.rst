@@ -59,7 +59,8 @@ that resolution. Leave the variable unset to use this host's store.
 
 2. Refresh the corpus incrementally from the CrossRef REST API. A store with no
    recorded sync date needs ``--since YYYY-MM-DD``. To build a whole corpus from
-   CrossRef's yearly public data file, see ``crossref-local db build --help``:
+   CrossRef's yearly public data file, and to keep that one current, see
+   ``crossref-local db --help``; ``update-db`` is for small stores only:
 
 .. code-block:: bash
 

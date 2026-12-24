@@ -54,6 +54,7 @@ the `SCITEX_SCHOLAR_*` one wins.
 |---|---|---|---|
 | `CROSSREF_LOCAL_CACHE_DIR` | Override the topic-cache directory. | `$SCITEX_DIR/crossref-local/runtime/cache/` | path |
 | `CROSSREF_LOCAL_UPDATE_FEED` | Point `update-db` at a local JSON feed file instead of the CrossRef REST API — for CI, cron dry-runs and air-gapped hosts. | unset (network) | path |
+| `CROSSREF_LOCAL_CONTACT_EMAIL` | Contact address named in requests to the CrossRef REST API, which serves such clients from a faster pool. | unset (none is sent) | string |
 | `SCITEX_DIR` | Root of the SciTeX state tree. | `~/.scitex` | path |
 
 ## Feature flags

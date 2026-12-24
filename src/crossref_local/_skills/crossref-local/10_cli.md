@@ -109,7 +109,9 @@ API health, and the cached corpus counts.
 
 ### `update-db`
 
-Refresh the corpus from the CrossRef REST API. With no recorded sync date and
+Refresh a **small** store from the CrossRef REST API, one work at a time and
+without citation pairs. It refuses more than a million changed works, and any
+corpus made by `db build`; for those see [18_bulk-load.md](18_bulk-load.md). With no recorded sync date and
 no `--since` it stops (exit 1): pass the date up to which the corpus is
 complete. An incomplete run never moves the recorded date.
 
@@ -128,7 +130,6 @@ crossref-local update-db [OPTIONS]
 crossref-local update-db --yes                      # since last sync
 crossref-local update-db --yes --since 2026-03-01   # explicit start date
 crossref-local update-db --dry-run                  # preview, no writes
-crossref-local update-db --yes --quiet              # cron / unattended
 ```
 
 Exit codes: `0` success, `1` update failed, `2` refused (`--yes` missing on
@@ -137,9 +138,9 @@ a mutating run). `update` is a deprecated alias for this command.
 Point `CROSSREF_LOCAL_UPDATE_FEED` at a local JSON feed file to drive the
 same code path with no network (CI, air-gapped hosts).
 
-### `db build` / `db build-index` / `db status`
+### `db build` / `build-index` / `status` / `fetch` / `merge`
 
-Build a new corpus from the yearly public data file: [18_bulk-load.md](13_bulk-load.md).
+Build a corpus from the yearly public data file and keep it current: [18_bulk-load.md](13_bulk-load.md).
 
 ### `sync-stats`
 

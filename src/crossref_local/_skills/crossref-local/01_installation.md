@@ -1,7 +1,7 @@
 ---
 description: |
   [TOPIC] Installation
-  [DETAILS] pip install crossref-local. Pure-Python wheels; the corpus lives in this host's shared store, populated by `update-db`. Optional [api], [viz], [mcp] extras.
+  [DETAILS] pip install crossref-local. Pure-Python wheels; the corpus lives in this host's shared store, populated by `db build` or `update-db`. Optional [api], [viz], [mcp] extras.
 tags: [crossref-local-installation]
 ---
 

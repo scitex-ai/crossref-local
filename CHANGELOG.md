@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CrossRef's yearly public data file in a PostgreSQL database of its own.
   Interruptible at any point; damaged parts and skipped records are recorded
   with the reason; stops before free disk space falls below `--min-free-gb`.
+- `crossref-local db fetch | merge` — keeps such a corpus current: one file per
+  day of changed works from the REST API, merged with their citation pairs. The
+  sync date moves only when no day is missing.
+- `CROSSREF_LOCAL_CONTACT_EMAIL` — optional contact address for requests to
+  CrossRef. No address is sent by default any more.
 - `crossref_local._core.stats.read_coverage()` — source, cut-off date, parts and
   records of a bulk-loaded corpus.
 
@@ -19,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `update-db` stops with an error when no sync date is recorded and no `--since`
   is given. It used to fetch the last 7 days only and record the corpus as
   current, hiding every older change.
+- `update-db` is for small stores: it refuses a corpus made by `db build` (it
+  writes no citation pairs) and more than a million changed works. It selects by
+  update date instead of index date, so citation counts of works that did not
+  otherwise change are no longer refreshed, and it waits and retries when
+  CrossRef refuses a request.
 - `update-db` fails when the CrossRef feed ends early (it used to record the
   run as complete), and a run started after the recorded sync date no longer
   moves that date over the gap.
