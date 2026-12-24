@@ -11,7 +11,12 @@ Usage:
 
 import json
 
-from fastmcp import FastMCP
+try:
+    from fastmcp import FastMCP
+except ImportError as _exc:  # optional capability
+    raise ImportError(
+        "The MCP server needs the optional extra: pip install 'crossref-local[mcp]'"
+    ) from _exc
 
 
 from .. import (

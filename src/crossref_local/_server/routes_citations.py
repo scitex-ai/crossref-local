@@ -1,6 +1,11 @@
 """Citation network endpoints."""
 
-from fastapi import APIRouter, Query
+try:
+    from fastapi import APIRouter, Query
+except ImportError as _exc:  # optional capability
+    raise ImportError(
+        "This feature needs the optional extra: pip install 'crossref-local[api]'"
+    ) from _exc
 
 from .._core.citations import get_citing, get_cited, get_citation_count, CitationNetwork
 from .models import (

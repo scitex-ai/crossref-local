@@ -3,7 +3,12 @@
 import time
 from typing import Optional
 
-from fastapi import APIRouter, Query, HTTPException
+try:
+    from fastapi import APIRouter, Query, HTTPException
+except ImportError as _exc:  # optional capability
+    raise ImportError(
+        "This feature needs the optional extra: pip install 'crossref-local[api]'"
+    ) from _exc
 
 from .._core import fts
 from .._core.models import Work
