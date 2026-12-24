@@ -56,6 +56,12 @@ file is one transaction; files already merged are skipped. `last_sync_date` move
 only when no day is missing between it and the last file. With a gap or a damaged
 file the command says so, exits with `1`, and leaves the date.
 
+**Space.** A replaced work keeps its old copy on disk until the vacuum at the end
+of the run, so one run needs about 5.4 kB for every changed work (measured on
+300,000 generated records; WAL comes on top). For a long catch-up use
+`--max-files 10` and repeat: each run frees its old copies for the next one. The
+space is reused, not given back to the disk.
+
 **What stays old.** The files hold the works whose *update date* is that day. A
 work that was only cited again does not get a new update date, so its stored
 `referenced_by_count` (`citation_count` of a work) stays as old as the yearly
