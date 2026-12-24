@@ -48,12 +48,14 @@ from .store import (
 )
 
 __all__ = [
+    "COVERAGE_KEY",
     "STATS_COLLECTIONS",
     "count_works",
     "count_searchable",
     "count_citations",
     "read_cached_counts",
     "get_counts",
+    "read_coverage",
     "refresh_stats",
 ]
 
@@ -181,7 +183,32 @@ def get_counts(store=None) -> dict:
     }
 
 
-def refresh_stats(store=None) -> dict:
+#: Sync-state key under which a bulk load records what it covers.
+COVERAGE_KEY = "coverage"
+
+
+def read_coverage(sync_store=None) -> _Optional[dict]:
+    """What the corpus covers, or ``None`` when no bulk load recorded it.
+
+    ``cutoff`` is the date the bulk file was complete up to, and
+    ``last_sync_date`` the date up to which updates have been applied since.
+    """
+    import json
+
+    from .ingest import get_last_sync_date
+    from .store import sync_state_store
+
+    sync = sync_store if sync_store is not None else sync_state_store()
+    row = sync.get({"key": COVERAGE_KEY})
+    if row is None:
+        return None
+    return {
+        **json.loads(row.values["value"]),
+        "last_sync_date": get_last_sync_date(sync),
+    }
+
+
+def refresh_stats(store=None, *, works=None, citations=None) -> dict:
     """Count every collection exactly and write the cache.
 
     Slow by design — it reads each collection in full — so run it from the
@@ -189,6 +216,7 @@ def refresh_stats(store=None) -> dict:
 
     Args:
         store: The corpus-stats store (opens this host's if not provided).
+        works, citations: The collections to count (likewise).
 
     Returns:
         The freshly computed counts, same shape as :func:`get_counts`
@@ -199,10 +227,11 @@ def refresh_stats(store=None) -> dict:
     cache = store if store is not None else corpus_stats_store()
     computed_at = _datetime.now(_timezone.utc).isoformat(timespec="seconds")
 
+    counted = {"works": works, "searchable": works, "citations": citations}
     counts: dict = {}
     for key, public in STATS_COLLECTIONS:
         try:
-            n = _COUNTERS[key]()
+            n = _COUNTERS[key](counted[key])
         except Exception:
             # A collection that has never been written does not exist yet.
             # Recording 0 keeps the same convention info() has always used

@@ -48,9 +48,10 @@ dependencies = [
     # file-backed backend, leaving one storage engine, and which added
     # `scitex_dev.store.testing` (the ephemeral schema/cluster helpers this
     # package's tests need in order to test any store-touching path at all).
-    # The PostgreSQL driver arrives with it — psycopg is a core dependency
-    # of scitex-dev, not an extra — so it is deliberately not repeated here.
     "scitex-dev>=0.57.0",
+    # The bulk loader (_build) uses COPY, which the store does not offer, so it
+    # imports the driver itself. >=3.2 for Connection.cancel_safe().
+    "psycopg[binary]>=3.2",
     "scitex-logging>=0.2.2",
 ]
 

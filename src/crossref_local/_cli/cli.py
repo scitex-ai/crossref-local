@@ -306,6 +306,11 @@ from .update import update_db_cmd
 
 cli.add_command(update_db_cmd)
 
+# Register the `db` group: build a corpus from the yearly public data file
+from .db import db_group
+
+cli.add_command(db_group)
+
 # Register sync-stats command (extracted for the same line limit)
 from .stats import sync_stats_cmd
 
