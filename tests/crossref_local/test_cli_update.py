@@ -391,6 +391,34 @@ def test_an_incomplete_feed_leaves_the_date_alone(store_env, name):
     assert ingest.get_last_sync_date() == "2026-01-31"
 
 
+@pytest.fixture
+def after_a_huge_feed(store_env):
+    """An update of 100 million announced works; pages after the first fail."""
+    ingest.set_sync_value("last_sync_date", "2026-01-31")
+    fetch = _PagedFetcher([{**_FULL, "total-results": 100_232_007}])
+    message = "not refused"
+    try:
+        ingest.differential_update(rows=2, fetch_page=fetch, refresh_counts=False)
+    except ingest.NotForThisStoreError as refusal:
+        message = str(refusal)
+    return message
+
+
+def test_a_huge_feed_is_refused_with_the_other_route(after_a_huge_feed):
+    # Arrange
+    # Act
+    # Assert
+    assert "db merge" in after_a_huge_feed
+
+
+def test_a_huge_feed_is_refused_before_the_first_work(after_a_huge_feed):
+    # Arrange
+    # Act
+    rows = works_store().rows()
+    # Assert
+    assert rows == []
+
+
 def test_a_repeated_cursor_string_is_not_the_end():
     # Arrange — CrossRef may answer every page with the same cursor.
     second = {"items": [_work("10.1/c"), _work("10.1/d")], "next-cursor": "c"}

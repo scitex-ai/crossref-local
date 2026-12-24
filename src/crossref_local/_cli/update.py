@@ -24,13 +24,18 @@ import sys
 
 import click
 
-_HELP_SUMMARY = "Incrementally update the local corpus from the CrossRef API."
+_HELP_SUMMARY = "Update a small local store from the CrossRef API."
 _HELP_DESCRIPTION = (
     "Fetches works newer than the recorded last sync date from the "
     "CrossRef REST API (deep-paged) and upserts them into the store, "
     "then refreshes the crossref_corpus_stats exact-count cache. When no "
     "sync date is recorded it stops and asks for --since: pass the date up "
     "to which the corpus is complete.",
+    "For small stores. It writes works one by one and no citation pairs, so it "
+    "refuses a bulk-loaded corpus and more than a million changed works; use "
+    "`db fetch` and `db merge` for those.",
+    "Citation counts of works CrossRef did not otherwise change are not "
+    "refreshed (from-update-date).",
     "Non-interactive: a real (non --dry-run) run requires --yes/-y and "
     "refuses otherwise (exit 2).",
 )
