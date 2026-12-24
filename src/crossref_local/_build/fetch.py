@@ -16,6 +16,11 @@ IS IT WHOLE? A listing must give at least as many different DOIs as it
 announced. For a day in slices, CrossRef is asked for the day's total once more
 at the end. A work that is updated again leaves its old day for the new one, so
 that total can only fall while we read; the work then comes with the later day.
+
+CrossRef sometimes sends a page that is short, or empty, before the end of a
+listing (seen in 2 of the first 4 real days, 2026-12-25). So a listing ends at the
+announced number of works, not at the first short page. An empty page is asked for
+again; a listing that keeps breaking is cut in halves, down to ``SPLIT_MIN`` works.
 """
 
 from __future__ import annotations
@@ -44,8 +49,14 @@ SLICE_MAX = 200_000
 
 ROWS = 1_000
 
-#: Listings started over from the beginning before the run stops.
+#: Listings started over from the beginning before they are cut, or the run stops.
 _LISTING_TRIES = 3
+
+#: A listing of fewer works that keeps breaking is not cut any further.
+SPLIT_MIN = 20_000
+
+#: Empty pages in a row before a listing counts as broken.
+_EMPTY_PAGES = 3
 
 #: Where cutting by creation date starts; DOIs were first registered around then.
 #: The first slice also takes everything older.
@@ -76,12 +87,20 @@ def _line(item: dict) -> bytes:
 class _Day:
     """One day's listing, whole or in slices."""
 
-    def __init__(self, api: CrossrefApi, day: date, folder: Path, slice_max: int):
+    def __init__(
+        self,
+        api: CrossrefApi,
+        day: date,
+        folder: Path,
+        slice_max: int,
+        split_min: int = SPLIT_MIN,
+    ):
         self.api = api
         self.filter = f"from-update-date:{day},until-update-date:{day}"
         self.day = day
         self.partial = folder / ".partial" / day.isoformat()
         self.slice_max = slice_max
+        self.split_min = split_min
 
     def total(self, created: str = "") -> int:
         """How many works CrossRef announces."""
@@ -104,13 +123,29 @@ class _Day:
         low, high = first or _FIRST_CREATED, last or max(self.day, _FIRST_CREATED)
         if path.exists():
             yield path
-        elif low >= high or self.total(created) <= self.slice_max:
+        elif low >= high:
             self.listing(created, path)
+            yield path
+        elif self._read_in_one(created, path):
             yield path
         else:
             middle = low + (high - low) // 2
             yield from self.slices(first, middle)
             yield from self.slices(middle + _ONE_DAY, last)
+
+    def _read_in_one(self, created: str, path: Path) -> bool:
+        """Read the listing, unless it is too large or keeps breaking."""
+        total = self.total(created)
+        if total > self.slice_max:
+            return False
+        try:
+            self.listing(created, path)
+        except IncompleteFeedError as exc:
+            if total <= self.split_min:
+                raise
+            self.api.say(f"{exc} Cutting this listing in halves.")
+            return False
+        return True
 
     def listing(self, created: str, path: Path) -> None:
         """Read one listing into ``path``; from the start again if it breaks."""
@@ -129,7 +164,7 @@ class _Day:
     def _read_listing(self, created: str, path: Path) -> None:
         self.partial.mkdir(parents=True, exist_ok=True)
         temporary = path.with_name(path.name + ".tmp")
-        cursor, announced, dois = "*", None, set()
+        cursor, announced, dois, empty = "*", None, set(), 0
         with gzip.open(temporary, "wb", compresslevel=6) as out:
             while True:
                 try:
@@ -150,8 +185,15 @@ class _Day:
                 for item in items:
                     dois.add(normalize_doi(item.get("DOI") or ""))
                     out.write(_line(item))
-                if len(items) < ROWS:
+                if len(items) < ROWS and len(dois) >= announced:
                     break
+                if not items:
+                    empty += 1
+                    if empty == _EMPTY_PAGES:
+                        break
+                    cursor = message.get("next-cursor") or cursor
+                    continue
+                empty = 0
                 if len(dois) == before:
                     raise IncompleteFeedError("CrossRef sent the same page twice.")
                 cursor = message.get("next-cursor")
@@ -236,6 +278,7 @@ def fetch_days(
     max_days: int | None = None,
     min_free_gb: float = 10.0,
     slice_max: int = SLICE_MAX,
+    split_min: int = SPLIT_MIN,
     dry_run: bool = False,
     progress: Callable[[str], None] | None = None,
     api: CrossrefApi | None = None,
@@ -280,7 +323,8 @@ def fetch_days(
                 shutil.rmtree(folder / ".partial" / day.isoformat(), ignore_errors=True)
         for number, day in enumerate(to_do, 1):
             guard.check()
-            lines = _Day(api, day, folder, slice_max).fetch(day_file(folder, day))
+            target = day_file(folder, day)
+            lines = _Day(api, day, folder, slice_max, split_min).fetch(target)
             works += lines
             say(f"{day}: {lines:,} works ({number:,} of {len(to_do):,} days)")
     return {

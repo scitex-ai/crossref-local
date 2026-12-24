@@ -12,12 +12,15 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
+EMPTY = "empty page"
+
+
 class CrossrefServer:
     """``works`` is a list of ``(updated, created, item)``, dates as text.
 
     ``faults`` maps the number of a request (from 1) to what it gets instead of
     an answer: ``(status, headers, body)``, or a function that changes the
-    message.
+    message, or ``EMPTY``: a page without works that does not move the cursor.
     """
 
     def __init__(self, works, faults=None):
@@ -81,6 +84,10 @@ class CrossrefServer:
         if isinstance(fault, tuple):
             return fault
         rows, cursor = int(query["rows"]), query.get("cursor")
+        if fault == EMPTY:
+            found, _start = self._cursors[cursor]
+            message = {"total-results": len(found), "items": [], "next-cursor": cursor}
+            return self._ok(message)
         if cursor in (None, "*"):
             found, start = self._select(query["filter"]), 0
         elif cursor in self._cursors:
@@ -93,5 +100,9 @@ class CrossrefServer:
             self._cursors[message["next-cursor"]] = (found, start + rows)
         if fault:
             fault(message)
+        return self._ok(message)
+
+    @staticmethod
+    def _ok(message):
         body = json.dumps({"status": "ok", "message": message}).encode()
         return 200, {"Content-Type": "application/json"}, body

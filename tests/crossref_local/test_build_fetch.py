@@ -14,7 +14,7 @@ from click.testing import CliRunner
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from _crossref_server import CrossrefServer  # noqa: E402
+from _crossref_server import EMPTY, CrossrefServer  # noqa: E402
 
 from crossref_local._build import BuildRefusedError, fetch  # noqa: E402
 from crossref_local._core.crossref_api import (  # noqa: E402
@@ -174,6 +174,33 @@ def test_a_lasting_fault_leaves_no_file_for_the_day(tmp_path, name):
             pass
     # Assert
     assert names(tmp_path) == []
+
+
+def test_an_empty_page_before_the_end_is_asked_for_again(tmp_path):
+    # Arrange — request 3 is the second page.
+    with CrossrefServer(works(2_300, DAYS[:1]), {3: EMPTY}) as server:
+        # Act
+        run(server, tmp_path, until=DAYS[0])
+        starts = [r for r in server.requests if r.get("cursor") == "*"]
+    # Assert
+    assert (len(starts), dois(tmp_path / "2026-03-01.jsonl.gz")) == (
+        1,
+        expected(server, DAYS[0]),
+    )
+
+
+def test_a_listing_that_keeps_breaking_is_cut_in_halves(tmp_path):
+    # Arrange — the whole day breaks on its second page, three times.
+    faults = dict.fromkeys(range(2, 5), PASSING_FAULTS["cursor missing"])
+    with CrossrefServer(works(2_300, DAYS[:1]), faults) as server:
+        # Act
+        run(server, tmp_path, until=DAYS[0], split_min=100)
+        cut = any("until-created-date" in r["filter"] for r in server.requests)
+    # Assert
+    assert (cut, dois(tmp_path / "2026-03-01.jsonl.gz")) == (
+        True,
+        expected(server, DAYS[0]),
+    )
 
 
 def test_the_number_of_tries_is_bounded(tmp_path):
