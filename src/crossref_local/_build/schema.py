@@ -278,8 +278,9 @@ def title_key(column: str, collation: str) -> str:
     no letters at all, and all of them would get the same key.
     """
     return (
-        f"lower(regexp_replace({column} COLLATE \"{collation}\", "
-        "'[^[:alnum:]]+', ' ', 'g'))"
+        # btrim: a title that ends in a question mark would keep a space there.
+        f"btrim(lower(regexp_replace({column} COLLATE \"{collation}\", "
+        "'[^[:alnum:]]+', ' ', 'g')))"
     )
 
 

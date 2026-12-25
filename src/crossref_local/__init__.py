@@ -92,6 +92,7 @@ from ._core import (
     # Functions
     search,
     count,
+    find_by_title,
     get,
     get_many,
     exists,
@@ -141,6 +142,7 @@ try:
 
     search = _supports_return_as(search)
     count = _supports_return_as(count)
+    find_by_title = _supports_return_as(find_by_title)
     get = _supports_return_as(get)
     get_many = _supports_return_as(get_many)
     enrich_dois = _supports_return_as(enrich_dois)
@@ -162,6 +164,7 @@ __all__ = [
     # Core search/retrieval
     "search",
     "count",
+    "find_by_title",
     "get",
     "get_many",
     "exists",

@@ -27,6 +27,7 @@ from crossref_local._core.fts import (
 )
 from crossref_local._core.models import SearchResult, Work
 from crossref_local._core.store import works_store
+from crossref_local._core.titles import find_by_title
 
 # ---------------------------------------------------------------------------
 # The corpus. Every record carries the word "study", so a query for it
@@ -564,3 +565,31 @@ def test_punctuation_in_a_query_does_not_hide_the_match(seeded_works, query):
     results = search(query)
     # Assert
     assert _dois(results) == ["10.1000/fts.004"]
+
+
+# ---------- exact titles, in a corpus without the title index ----------
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Protein structure prediction",
+        "protein STRUCTURE prediction",
+        "Protein structure: prediction?",
+    ],
+)
+def test_a_title_is_found_without_regard_to_case_and_punctuation(seeded_works, title):
+    # Arrange
+    # Act
+    works = find_by_title(title)
+    # Assert
+    assert [work.doi for work in works] == ["10.1000/fts.007"]
+
+
+@pytest.mark.parametrize("title", ["Protein structure", "structure", "?", ""])
+def test_a_part_of_a_title_is_not_an_exact_title(seeded_works, title):
+    # Arrange
+    # Act
+    works = find_by_title(title)
+    # Assert
+    assert works == []

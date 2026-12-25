@@ -277,6 +277,29 @@ def test_remote_client_search_refuses_a_year_together_with_a_bound(api_server):
         client.search(query="x", year=2023, year_from=2020)
 
 
+def test_remote_client_find_by_title_returns_the_works(api_server):
+    # Arrange
+    base_url, table = api_server
+    work = {"doi": "10.1234/a", "title": "A", "impact_factor": None}
+    table.set("GET", "/titles", {"title": "A", "returned": 1, "results": [work]})
+    client = RemoteClient(base_url)
+    # Act
+    works = client.find_by_title("A")
+    # Assert
+    assert [w.doi for w in works] == ["10.1234/a"]
+
+
+def test_remote_client_find_by_title_says_when_the_server_cannot(api_server):
+    # Arrange
+    base_url, table = api_server
+    table.set("GET", "/titles", 404)
+    client = RemoteClient(base_url)
+    # Act
+    # Assert
+    with pytest.raises(ConnectionError, match="cannot look up titles"):
+        client.find_by_title("A")
+
+
 def test_remote_client_search_parses_results_into_work_objects(api_server):
     # Arrange
     base_url, table = api_server

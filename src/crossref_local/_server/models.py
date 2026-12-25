@@ -29,6 +29,14 @@ class WorkResponse(BaseModel):
     impact_factor_source: Optional[str] = None
 
 
+class TitleResponse(BaseModel):
+    """Works that share one exact title."""
+
+    title: str
+    returned: int
+    results: List[WorkResponse]
+
+
 class LimitInfoResponse(BaseModel):
     """Information about result limiting."""
 
