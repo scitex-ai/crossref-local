@@ -12,6 +12,7 @@ is any database that already holds tables this loader did not make.
 from __future__ import annotations
 
 import os
+import time
 from typing import Any
 
 from .schema import META, tables_exist
@@ -23,6 +24,7 @@ SHARED_STORE_PORT = "55432"
 
 _LOCK = "crossref-local db build"
 _MIN_SERVER = 160_000
+_LOCK_WAIT = 5.0  # seconds
 
 
 class BuildRefusedError(RuntimeError):
@@ -122,14 +124,18 @@ def open_target(dsn: str) -> Any:
         ) from None
     try:
         _check_database(conn, dsn)
-        locked = conn.execute(
+        # The server lets go of a lock a moment after its connection was closed,
+        # so a step that follows another at once has to ask more than once.
+        end = time.monotonic() + _LOCK_WAIT
+        while not conn.execute(
             "SELECT pg_try_advisory_lock(hashtext(%s))", (_LOCK,)
-        ).fetchone()[0]
-        if not locked:
-            raise BuildRefusedError(
-                f"Another load is running on {describe(dsn)}. If it was just "
-                "killed, the server notices within a few seconds; try again."
-            )
+        ).fetchone()[0]:
+            if time.monotonic() >= end:
+                raise BuildRefusedError(
+                    f"Another load is running on {describe(dsn)}. If it was just "
+                    "killed, the server may need longer to notice; try again."
+                )
+            time.sleep(0.1)
     except BaseException:
         conn.close()
         raise

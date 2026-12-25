@@ -16,6 +16,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -138,6 +139,22 @@ def test_a_second_loader_is_refused_while_one_runs(new_database, tmp_path):
     with contextlib.closing(open_target(dsn)):
         with pytest.raises(BuildRefusedError, match="Another load"):
             build(tmp_path, dsn)
+
+
+def test_a_lock_that_is_let_go_soon_is_waited_for(new_database, tmp_path):
+    # Arrange
+    dsn = new_database()
+    write_part(tmp_path / "0.jsonl.gz", [work("10.1/a")])
+    from crossref_local._build.target import open_target
+
+    first = open_target(dsn)
+    letting_go = threading.Timer(1, first.close)
+    letting_go.start()
+    # Act
+    build(tmp_path, dsn)
+    letting_go.join()
+    # Assert
+    assert query(dsn, f"SELECT count(*) FROM {WORKS}") == [(1,)]
 
 
 def test_a_wrong_number_of_parts_is_refused(new_database, tmp_path):
