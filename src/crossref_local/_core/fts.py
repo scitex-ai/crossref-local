@@ -26,10 +26,11 @@ the documented behaviour rather than a departure from it.
 
 from __future__ import annotations
 
-import logging as _logging
 import re as _re
 import time as _time
 from typing import List, Optional, TYPE_CHECKING
+
+import scitex_logging as _slogging
 
 from .models import LimitInfo, SearchResult, Work
 from .store import works_store
@@ -63,7 +64,7 @@ _ORDER_FIELD = "doi"
 #: many. Thousands of works can share one title ("Editorial").
 _TITLES_FIRST = 100
 
-_logger = _logging.getLogger(__name__)
+_logger = _slogging.getLogger(__name__)
 
 
 def _tokenize(query: str) -> "list[tuple[str, str]]":
