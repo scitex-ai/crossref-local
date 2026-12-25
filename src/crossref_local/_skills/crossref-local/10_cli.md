@@ -37,6 +37,7 @@ crossref-local search QUERY [OPTIONS]
 |--------|-------------|
 | `-n N`, `--number N` | Number of results (default: 10) |
 | `-o N`, `--offset N` | Skip first N results |
+| `--year-from Y`, `--year-to Y` | Only works published in these years, both included |
 | `-a`, `--abstracts` | Show abstracts |
 | `-A`, `--authors` | Show author list |
 | `-if`, `--impact-factor` | Show OpenAlex impact factor |

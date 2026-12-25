@@ -44,6 +44,8 @@ def _get_if(issn: str) -> Optional[float]:
     "-n", "--number", "limit", default=10, show_default=True, help="Number of results"
 )
 @click.option("-o", "--offset", default=0, help="Skip first N results")
+@click.option("--year-from", type=int, help="Only works of this year or later")
+@click.option("--year-to", type=int, help="Only works of this year or earlier")
 @click.option("-a", "--abstracts", is_flag=True, help="Show abstracts")
 @click.option("-A", "--authors", is_flag=True, help="Show authors")
 @click.option(
@@ -67,6 +69,8 @@ def search_cmd(
     query: str,
     limit: int,
     offset: int,
+    year_from: Optional[int],
+    year_to: Optional[int],
     abstracts: bool,
     authors: bool,
     with_if: bool,
@@ -80,12 +84,20 @@ def search_cmd(
     Example:
       $ crossref-local search "machine learning"
       $ crossref-local search "CRISPR" -n 5 --json
+      $ crossref-local search "CRISPR" --year-from 2020 --year-to 2024
       $ crossref-local search "neural network" --save results.json
     """
     from .._core.config import Config
 
     try:
-        results = search(query, limit=limit, offset=offset, with_if=with_if)
+        results = search(
+            query,
+            limit=limit,
+            offset=offset,
+            with_if=with_if,
+            year_from=year_from,
+            year_to=year_to,
+        )
     except ConnectionError as e:
         click.secho(f"Error: {e}", fg="red", err=True)
         sys.exit(1)

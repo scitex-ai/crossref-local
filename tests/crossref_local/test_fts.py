@@ -102,6 +102,10 @@ _SEED = (
     ),
 )
 
+#: Publication years: 001 in 2018 to 007 in 2024. 008 has no year, as some
+#: Crossref records do.
+_YEARS = {f"10.1000/fts.{n:03d}": 2017 + n for n in range(1, 8)}
+
 #: Every seeded DOI, in the order ``matches()`` promises to return them.
 _ALL_DOIS = tuple(sorted(row[0] for row in _SEED))
 
@@ -124,7 +128,7 @@ def seeded_works(store_env):
                 "abstract": abstract,
                 "authors": authors,
                 "container_title": container,
-                "year": 2024,
+                "year": _YEARS.get(doi),
             },
             expected_revision=NEW_RECORD,
         )
@@ -476,3 +480,87 @@ def test_count_with_an_explicit_store_returns_the_same_count(seeded_works):
     assert total == 2
 
 # EOF
+
+
+# ---------- publication year ----------
+
+
+def _dois(results):
+    return [work.doi for work in results.works]
+
+
+def test_year_from_keeps_that_year_and_later(seeded_works):
+    # Arrange
+    # Act
+    results = search(_EVERY, year_from=2023)
+    # Assert
+    assert _dois(results) == ["10.1000/fts.006", "10.1000/fts.007"]
+
+
+def test_year_to_keeps_that_year_and_earlier(seeded_works):
+    # Arrange
+    # Act
+    results = search(_EVERY, year_to=2019)
+    # Assert
+    assert _dois(results) == ["10.1000/fts.001", "10.1000/fts.002"]
+
+
+def test_the_same_year_twice_keeps_only_that_year(seeded_works):
+    # Arrange
+    # Act
+    results = search(_EVERY, year_from=2020, year_to=2020)
+    # Assert
+    assert _dois(results) == ["10.1000/fts.003"]
+
+
+def test_total_counts_only_the_works_inside_the_years(seeded_works):
+    # Arrange
+    # Act
+    results = search(_EVERY, limit=1, year_from=2020, year_to=2022)
+    # Assert
+    assert results.total == 3
+
+
+def test_count_follows_the_years(seeded_works):
+    # Arrange
+    # Act
+    found = count(_EVERY, year_from=2020, year_to=2022)
+    # Assert
+    assert found == 3
+
+
+def test_a_work_without_a_year_is_left_out_by_a_bound(seeded_works):
+    # Arrange
+    # Act
+    results = search("spectroscopy", year_from=1900)
+    # Assert
+    assert results.total == 0
+
+
+def test_a_work_without_a_year_is_found_without_a_bound(seeded_works):
+    # Arrange
+    # Act
+    results = search("spectroscopy")
+    # Assert
+    assert results.total == 1
+
+
+# ---------- punctuation ----------
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "What is quantum coherence?",
+        "quantum: coherence",
+        "quantum, coherence",
+        "quantum coherence's",
+        "(quantum) coherence!",
+    ],
+)
+def test_punctuation_in_a_query_does_not_hide_the_match(seeded_works, query):
+    # Arrange
+    # Act
+    results = search(query)
+    # Assert
+    assert _dois(results) == ["10.1000/fts.004"]

@@ -52,6 +52,8 @@ def search_works(
     limit: int = Query(10, ge=1, description="Max results"),
     offset: int = Query(0, ge=0, description="Skip first N results"),
     with_if: bool = Query(False, description="Include impact factor (OpenAlex)"),
+    year_from: Optional[int] = Query(None, description="First publication year"),
+    year_to: Optional[int] = Query(None, description="Last publication year"),
 ):
     """
     Full-text search across works.
@@ -63,11 +65,14 @@ def search_works(
         /works?q=machine learning
         /works?q="neural network" AND hippocampus
         /works?q=CRISPR&limit=20&with_if=true
+        /works?q=CRISPR&year_from=2020&year_to=2024
     """
     start = time.perf_counter()
 
     try:
-        results = fts.search(q, limit=limit, offset=offset)
+        results = fts.search(
+            q, limit=limit, offset=offset, year_from=year_from, year_to=year_to
+        )
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Search error: {e}")
 
@@ -115,6 +120,8 @@ def search_works(
         elapsed_ms=round(elapsed_ms, 2),
         results=work_responses,
         limit_info=limit_info,
+        year_from=year_from,
+        year_to=year_to,
     )
 
 

@@ -49,6 +49,11 @@ class SearchResponse(BaseModel):
     elapsed_ms: float
     results: List[WorkResponse]
     limit_info: Optional[LimitInfoResponse] = None
+    #: The year bounds this answer was filtered by. A client that asked for a
+    #: bound and does not find it here is talking to a server too old to
+    #: know the parameter, which would have ignored it without a word.
+    year_from: Optional[int] = None
+    year_to: Optional[int] = None
 
 
 class InfoResponse(BaseModel):

@@ -67,6 +67,8 @@ def search(
     limit: int = 10,
     offset: int = 0,
     with_if: bool = False,
+    year_from: Optional[int] = None,
+    year_to: Optional[int] = None,
 ) -> SearchResult:
     """
     Full-text search across works.
@@ -81,6 +83,8 @@ def search(
         limit: Maximum results to return
         offset: Skip first N results (for pagination)
         with_if: Include impact factor data (OpenAlex)
+        year_from: Only works published in this year or later
+        year_to: Only works published in this year or earlier
 
     Returns:
         SearchResult with matching works
@@ -92,25 +96,40 @@ def search(
     """
     if Config.get_mode() == "http":
         client = _get_http_client()
-        return client.search(query=query, limit=limit, offset=offset, with_if=with_if)
-    return fts.search(query, limit, offset)
+        return client.search(
+            query=query,
+            limit=limit,
+            offset=offset,
+            with_if=with_if,
+            year_from=year_from,
+            year_to=year_to,
+        )
+    return fts.search(query, limit, offset, year_from=year_from, year_to=year_to)
 
 
-def count(query: str) -> int:
+def count(
+    query: str,
+    year_from: Optional[int] = None,
+    year_to: Optional[int] = None,
+) -> int:
     """
     Count matching works without fetching results.
 
     Args:
         query: Search query, same grammar as :func:`search`
+        year_from: Only works published in this year or later
+        year_to: Only works published in this year or earlier
 
     Returns:
         Number of matching works
     """
     if Config.get_mode() == "http":
         client = _get_http_client()
-        result = client.search(query=query, limit=1)
+        result = client.search(
+            query=query, limit=1, year_from=year_from, year_to=year_to
+        )
         return result.total
-    return fts.count(query)
+    return fts.count(query, year_from=year_from, year_to=year_to)
 
 
 def get(doi: str) -> Optional[Work]:

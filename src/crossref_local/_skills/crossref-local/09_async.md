@@ -25,8 +25,8 @@ from crossref_local.aio import search, get, count, count_many
 
 | Function | Async signature |
 |----------|----------------|
-| `aio.search` | `async (query, limit=10, offset=0, with_if=False) -> SearchResult` |
-| `aio.count` | `async (query) -> int` |
+| `aio.search` | `async (query, limit=10, offset=0, year_from=None, year_to=None) -> SearchResult` |
+| `aio.count` | `async (query, year_from=None, year_to=None) -> int` |
 | `aio.get` | `async (doi) -> Work | None` |
 | `aio.get_many` | `async (dois: list[str]) -> list[Work]` |
 | `aio.exists` | `async (doi) -> bool` |
