@@ -46,8 +46,7 @@ crossref-local search QUERY [OPTIONS]
 | `--format {text,json,bibtex}` | Format for `--save` (default: json) |
 
 ```bash
-crossref-local search "hippocampal sharp wave ripples"
-crossref-local search "CRISPR" -n 20 -a -A --json
+crossref-local search "CRISPR" --year-from 2020 -n 20 -a -A --json
 crossref-local search "machine learning" --save papers.bib --format bibtex
 crossref-local search "epilepsy" -n 100 --save results.json
 ```
