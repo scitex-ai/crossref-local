@@ -118,6 +118,8 @@ class RemoteClient:
         limit: int = 10,
         offset: int = 0,
         with_if: bool = False,
+        year_from: Optional[int] = None,
+        year_to: Optional[int] = None,
     ) -> SearchResult:
         """
         Search for papers.
@@ -127,14 +129,26 @@ class RemoteClient:
             doi: Search by DOI
             title: Search by title (explicit)
             authors: Search by author name
-            year: Filter by publication year
+            year: Only works of this publication year; the same as setting
+                year_from and year_to to it
             limit: Maximum results (default: 10)
             offset: Skip first N results for pagination
             with_if: Include impact factor data (OpenAlex)
+            year_from: Only works published in this year or later
+            year_to: Only works published in this year or earlier
 
         Returns:
             SearchResult with matching works
+
+        Raises:
+            ValueError: ``year`` was given together with a year bound
+            ConnectionError: the server is too old to filter by year
         """
+        if year is not None:
+            if year_from is not None or year_to is not None:
+                raise ValueError("Give either year, or year_from / year_to")
+            year_from = year_to = year
+
         # Use new /works endpoint with FTS5 search
         search_query = query or title
 
@@ -143,12 +157,23 @@ class RemoteClient:
             "limit": limit,
             "offset": offset,
             "with_if": with_if,
+            "year_from": year_from,
+            "year_to": year_to,
         }
 
         data = self._request("/works", params)
 
         if not data:
             return SearchResult(works=[], total=0, query=query or "", elapsed_ms=0.0)
+
+        # A server that does not know the bounds ignores them and answers with
+        # works of every year. It also does not send them back, so say so here
+        # rather than hand on results that only look filtered.
+        if (data.get("year_from"), data.get("year_to")) != (year_from, year_to):
+            raise ConnectionError(
+                f"The server at {self.base_url} cannot filter by year. "
+                "Update crossref-local there, or search without a year."
+            )
 
         works = []
         for item in data.get("results", []):

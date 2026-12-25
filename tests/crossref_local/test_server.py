@@ -231,6 +231,22 @@ def test_works_search_query_field_echoes_supplied_q_parameter(client):
     assert data["query"] == "cancer"
 
 
+def test_works_search_sends_the_year_bounds_back(client):
+    # Arrange
+    # Act
+    data = client.get("/works?q=biology&year_from=2020&year_to=2024").json()
+    # Assert
+    assert (data["year_from"], data["year_to"]) == (2020, 2024)
+
+
+def test_works_search_returns_nothing_outside_the_year_bounds(client):
+    # Arrange
+    # Act
+    data = client.get("/works?q=biology&year_to=1500").json()
+    # Assert
+    assert data["total"] == 0
+
+
 def test_works_search_results_length_respects_limit_parameter(client):
     # Arrange
     # Act

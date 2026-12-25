@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sync date moves only when no day is missing.
 - `CROSSREF_LOCAL_CONTACT_EMAIL` — optional contact address for requests to
   CrossRef. No address is sent by default any more.
+- Search and count take `year_from` / `year_to`, both included: Python, async,
+  HTTP (`/works`), MCP, and `--year-from` / `--year-to` on the command line. A
+  work without a year is left out when a bound is given.
 - `crossref_local._core.stats.read_coverage()` — source, cut-off date, parts and
   records of a bulk-loaded corpus.
 
@@ -51,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stored under one. Existing stores keep theirs.
 
 ### Fixed
+- The remote client accepted `year` and ignored it, so its results were of any
+  year. It filters now, and refuses the answer of a server too old to filter.
 - NUL characters, lone surrogates, explicit nulls and odd dates in a CrossRef
   record no longer stop an update.
 - The sync date is the UTC date at the start of the run, not the local one.

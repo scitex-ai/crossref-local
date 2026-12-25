@@ -229,6 +229,54 @@ def test_remote_client_search_propagates_total_from_server(api_server):
     assert result.total == 100
 
 
+def _works_answer(**extra):
+    return {"query": "x", "total": 1, "returned": 1, "elapsed_ms": 1.0,
+            "results": [{"doi": "10.1234/a", "title": "A", "year": 2023}], **extra}
+
+
+def test_remote_client_search_accepts_an_answer_filtered_by_year(api_server):
+    # Arrange
+    base_url, table = api_server
+    table.set("GET", "/works", _works_answer(year_from=2023, year_to=2023))
+    client = RemoteClient(base_url)
+    # Act
+    result = client.search(query="x", year=2023)
+    # Assert
+    assert result.total == 1
+
+
+def test_remote_client_search_refuses_an_answer_that_ignored_the_year(api_server):
+    # Arrange
+    base_url, table = api_server
+    table.set("GET", "/works", _works_answer())
+    client = RemoteClient(base_url)
+    # Act
+    # Assert
+    with pytest.raises(ConnectionError, match="cannot filter by year"):
+        client.search(query="x", year_from=2020)
+
+
+def test_remote_client_search_without_a_year_accepts_an_older_server(api_server):
+    # Arrange
+    base_url, table = api_server
+    table.set("GET", "/works", _works_answer())
+    client = RemoteClient(base_url)
+    # Act
+    result = client.search(query="x")
+    # Assert
+    assert result.total == 1
+
+
+def test_remote_client_search_refuses_a_year_together_with_a_bound(api_server):
+    # Arrange
+    base_url, _ = api_server
+    client = RemoteClient(base_url)
+    # Act
+    # Assert
+    with pytest.raises(ValueError):
+        client.search(query="x", year=2023, year_from=2020)
+
+
 def test_remote_client_search_parses_results_into_work_objects(api_server):
     # Arrange
     base_url, table = api_server

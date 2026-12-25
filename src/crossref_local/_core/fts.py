@@ -125,14 +125,29 @@ def _websearch_query(query: str) -> "str | None":
     return " ".join(parts)
 
 
-def _query_for(query: str, *, limit: "int | None" = None, offset: int = 0):
-    """Build the store query for ``query``, or ``None`` if it matches nothing."""
-    from scitex_dev.store import Query
+def _query_for(
+    query: str,
+    *,
+    limit: "int | None" = None,
+    offset: int = 0,
+    year_from: "int | None" = None,
+    year_to: "int | None" = None,
+):
+    """Build the store query for ``query``, or ``None`` if it matches nothing.
+
+    The year bounds are inclusive. A work without a year is left out as soon
+    as either bound is given: its year cannot be shown to lie inside.
+    """
+    from scitex_dev.store import Query, gte, lte
 
     text = _websearch_query(query)
     if text is None:
         return None
     built = Query().matching(text).ordered_by(_ORDER_FIELD, descending=False)
+    if year_from is not None:
+        built = built.where(gte("year", year_from))
+    if year_to is not None:
+        built = built.where(lte("year", year_to))
     if limit is not None:
         built = built.limited(limit, offset=offset)
     elif offset:
@@ -159,6 +174,8 @@ def search(
     limit: int = 10,
     offset: int = 0,
     store: "Optional[Store]" = None,
+    year_from: Optional[int] = None,
+    year_to: Optional[int] = None,
 ) -> SearchResult:
     """
     Full-text search across works.
@@ -168,6 +185,8 @@ def search(
         limit: Maximum results to return
         offset: Skip first N results (for pagination)
         store: Works store (opens this host's if not provided)
+        year_from: Only works published in this year or later
+        year_to: Only works published in this year or earlier
 
     Returns:
         SearchResult with matching works
@@ -181,7 +200,8 @@ def search(
     start = _time.perf_counter()
 
     store = store if store is not None else works_store()
-    paged = _query_for(query, limit=limit, offset=offset)
+    years = {"year_from": year_from, "year_to": year_to}
+    paged = _query_for(query, limit=limit, offset=offset, **years)
 
     if paged is None:
         total = 0
@@ -190,7 +210,7 @@ def search(
         # Two statements rather than one: the total is the size of the whole
         # match, not of the page, and asking the database for it is cheaper
         # than fetching every row to measure it.
-        total = store.count(_query_for(query))
+        total = store.count(_query_for(query, **years))
         rows = store.search(paged)
 
     works = [
@@ -228,7 +248,12 @@ def search(
     )
 
 
-def count(query: str, store: "Optional[Store]" = None) -> int:
+def count(
+    query: str,
+    store: "Optional[Store]" = None,
+    year_from: Optional[int] = None,
+    year_to: Optional[int] = None,
+) -> int:
     """
     Count matching works without fetching them.
 
@@ -238,11 +263,13 @@ def count(query: str, store: "Optional[Store]" = None) -> int:
     Args:
         query: Search query
         store: Works store
+        year_from: Only works published in this year or later
+        year_to: Only works published in this year or earlier
 
     Returns:
         Number of matching works
     """
-    built = _query_for(query)
+    built = _query_for(query, year_from=year_from, year_to=year_to)
     if built is None:
         return 0
     store = store if store is not None else works_store()
@@ -275,14 +302,26 @@ def search_dois(
 # Explicit-store versions for the async API, which runs these on a worker
 # thread with that thread's own store.
 def _search_with_store(
-    store: "Store", query: str, limit: int, offset: int
+    store: "Store",
+    query: str,
+    limit: int,
+    offset: int,
+    year_from: Optional[int] = None,
+    year_to: Optional[int] = None,
 ) -> SearchResult:
     """Search with an explicit store (for thread-safe async)."""
-    return search(query, limit, offset, store=store)
+    return search(
+        query, limit, offset, store=store, year_from=year_from, year_to=year_to
+    )
 
 
-def _count_with_store(store: "Store", query: str) -> int:
+def _count_with_store(
+    store: "Store",
+    query: str,
+    year_from: Optional[int] = None,
+    year_to: Optional[int] = None,
+) -> int:
     """Count with an explicit store (for thread-safe async)."""
-    return count(query, store=store)
+    return count(query, store=store, year_from=year_from, year_to=year_to)
 
 # EOF

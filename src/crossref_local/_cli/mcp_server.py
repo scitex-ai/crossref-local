@@ -42,6 +42,8 @@ def search(
     with_abstracts: bool = False,
     save_path: str | None = None,
     save_format: str = "json",
+    year_from: int | None = None,
+    year_to: int | None = None,
 ) -> str:
     """Search for academic works by title, abstract, or authors.
 
@@ -55,6 +57,8 @@ def search(
         with_abstracts: Include abstracts in results (default: False)
         save_path: Optional file path to save results (e.g., "results.json", "papers.bib")
         save_format: Output format for save_path: "text", "json", or "bibtex" (default: "json")
+        year_from: Only works published in this year or later
+        year_to: Only works published in this year or earlier
 
     Returns:
         JSON string with search results including total count and matching works.
@@ -65,7 +69,9 @@ def search(
         search("neural network AND memory", with_abstracts=True)
         search("epilepsy", save_path="epilepsy.bib", save_format="bibtex")
     """
-    results = _search(query, limit=limit, offset=offset)
+    results = _search(
+        query, limit=limit, offset=offset, year_from=year_from, year_to=year_to
+    )
 
     # Save to file if requested
     saved_path = None

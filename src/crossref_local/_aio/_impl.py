@@ -63,18 +63,32 @@ def _metadata_of(row) -> Optional[dict]:
     return row.values.get("metadata") or None
 
 
-def _search_sync(query: str, limit: int, offset: int) -> SearchResult:
+def _search_sync(
+    query: str,
+    limit: int,
+    offset: int,
+    year_from: Optional[int] = None,
+    year_to: Optional[int] = None,
+) -> SearchResult:
     """Thread-safe sync search."""
     from .._core import fts
 
-    return fts._search_with_store(_works(), query, limit, offset)
+    return fts._search_with_store(
+        _works(), query, limit, offset, year_from=year_from, year_to=year_to
+    )
 
 
-def _count_sync(query: str) -> int:
+def _count_sync(
+    query: str,
+    year_from: Optional[int] = None,
+    year_to: Optional[int] = None,
+) -> int:
     """Thread-safe sync count."""
     from .._core import fts
 
-    return fts._count_with_store(_works(), query)
+    return fts._count_with_store(
+        _works(), query, year_from=year_from, year_to=year_to
+    )
 
 
 def _get_sync(doi: str) -> Optional[Work]:
@@ -119,6 +133,8 @@ async def search(
     query: str,
     limit: int = 10,
     offset: int = 0,
+    year_from: Optional[int] = None,
+    year_to: Optional[int] = None,
 ) -> SearchResult:
     """
     Async full-text search across works.
@@ -127,24 +143,34 @@ async def search(
         query: Search query (supports AND, OR, NOT, "phrases")
         limit: Maximum results to return
         offset: Skip first N results (for pagination)
+        year_from: Only works published in this year or later
+        year_to: Only works published in this year or earlier
 
     Returns:
         SearchResult with matching works
     """
-    return await _asyncio.to_thread(_search_sync, query, limit, offset)
+    return await _asyncio.to_thread(
+        _search_sync, query, limit, offset, year_from, year_to
+    )
 
 
-async def count(query: str) -> int:
+async def count(
+    query: str,
+    year_from: Optional[int] = None,
+    year_to: Optional[int] = None,
+) -> int:
     """
     Async count matching works without fetching results.
 
     Args:
         query: Search query (supports AND, OR, NOT, "phrases")
+        year_from: Only works published in this year or later
+        year_to: Only works published in this year or earlier
 
     Returns:
         Number of matching works
     """
-    return await _asyncio.to_thread(_count_sync, query)
+    return await _asyncio.to_thread(_count_sync, query, year_from, year_to)
 
 
 async def get(doi: str) -> Optional[Work]:
