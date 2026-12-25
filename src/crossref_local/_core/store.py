@@ -82,6 +82,12 @@ PKG = "crossref_local"
 #: ``metadata`` because they are what search reads. They replace the former
 #: ``works_fts`` virtual table, which had no key of its own and was joined
 #: on ``rowid`` — a coupling with no analogue outside a file-backed engine.
+#:
+#: No field asks for an index of its own. Every read is by DOI (the record key)
+#: or by the text index declared below; nothing filters on title, journal,
+#: ISSN, year or type. An index on ``title`` would also refuse the few titles
+#: longer than a b-tree entry, and stop the write with them. Stores created
+#: when these fields were indexed keep those indexes and work as before.
 WORKS: Schema = Schema.build(
     "crossref_works",
     {
@@ -104,7 +110,7 @@ WORKS: Schema = Schema.build(
             role=FieldRole.DATA,
             required=False,
             merge=MergeRule.LAST_WRITER_WINS,
-            indexed=True,
+            indexed=False,
         ),
         "abstract": FieldPolicy(
             kind=FieldKind.TEXT,
@@ -125,28 +131,28 @@ WORKS: Schema = Schema.build(
             role=FieldRole.DATA,
             required=False,
             merge=MergeRule.LAST_WRITER_WINS,
-            indexed=True,
+            indexed=False,
         ),
         "issn": FieldPolicy(
             kind=FieldKind.TEXT,
             role=FieldRole.DATA,
             required=False,
             merge=MergeRule.LAST_WRITER_WINS,
-            indexed=True,
+            indexed=False,
         ),
         "year": FieldPolicy(
             kind=FieldKind.INTEGER,
             role=FieldRole.DATA,
             required=False,
             merge=MergeRule.LAST_WRITER_WINS,
-            indexed=True,
+            indexed=False,
         ),
         "work_type": FieldPolicy(
             kind=FieldKind.TEXT,
             role=FieldRole.DATA,
             required=False,
             merge=MergeRule.LAST_WRITER_WINS,
-            indexed=True,
+            indexed=False,
         ),
         "referenced_by_count": FieldPolicy(
             kind=FieldKind.INTEGER,
@@ -184,6 +190,11 @@ WORKS: Schema = Schema.build(
 
 #: One directed citation edge. The pair is the identity, so re-ingesting the
 #: same edge is idempotent rather than a duplicate row.
+#:
+#: Reads look edges up by ``cited_doi`` or ``citing_doi``. A bulk load
+#: (:mod:`crossref_local._build`) builds an index for each. They are not declared
+#: here, because opening a store that lacks a declared index builds it on the
+#: spot, which on a large existing collection would lock its readers out.
 CITATIONS: Schema = Schema.build(
     "crossref_citations",
     {
@@ -206,7 +217,7 @@ CITATIONS: Schema = Schema.build(
             role=FieldRole.DATA,
             required=False,
             merge=MergeRule.LAST_WRITER_WINS,
-            indexed=True,
+            indexed=False,
         ),
     },
 )

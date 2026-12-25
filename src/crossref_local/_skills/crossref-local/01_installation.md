@@ -1,7 +1,7 @@
 ---
 description: |
   [TOPIC] Installation
-  [DETAILS] pip install crossref-local. Pure-Python wheels; the corpus lives in this host's shared store, populated by `update-db`. Optional [api], [viz], [mcp] extras.
+  [DETAILS] pip install crossref-local. Pure-Python wheels; the corpus lives in this host's shared store, populated by `db build` or `update-db`. Optional [api], [viz], [mcp] extras.
 tags: [crossref-local-installation]
 ---
 
@@ -21,13 +21,13 @@ pip install crossref-local
 
 Pulls `click>=8.0`, `rich>=13.0`, and `scitex-dev>=0.57.0`.
 
-There is **no database file to download and no build step**. The corpus
-lives in the fleet's shared store — one PostgreSQL-backed store per host,
-resolved by `scitex_dev.store.host_store()`. Populate and refresh it
-incrementally from the CrossRef REST API:
+The corpus lives in a PostgreSQL-backed store resolved by
+`scitex_dev.store.host_store()`. Refresh it from the CrossRef REST API, or
+build a whole one from the yearly public data file with `crossref-local db
+build` (see [18_bulk-load.md](18_bulk-load.md)):
 
 ```bash
-crossref-local update-db --yes     # initial fill and ongoing refresh
+crossref-local update-db --yes     # changes since the recorded sync date
 crossref-local sync-stats          # refresh the exact-count cache
 ```
 

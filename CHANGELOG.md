@@ -7,7 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `crossref-local db build | build-index | status` — builds a new corpus from
+  CrossRef's yearly public data file in a PostgreSQL database of its own.
+  Interruptible at any point; damaged parts and skipped records are recorded
+  with the reason; stops before free disk space falls below `--min-free-gb`.
+- Bulk-loaded corpora get an index for exact titles, without case and
+  punctuation. The key keeps the letters of every script.
+- `db build` refuses a database with locale C: its text index would take dashes
+  and quotation marks for letters, and many words could not be found.
+- `crossref-local db fetch | merge` — keeps such a corpus current: one file per
+  day of changed works from the REST API, merged with their citation pairs. The
+  sync date moves only when no day is missing.
+- `CROSSREF_LOCAL_CONTACT_EMAIL` — optional contact address for requests to
+  CrossRef. No address is sent by default any more.
+- `crossref_local._core.stats.read_coverage()` — source, cut-off date, parts and
+  records of a bulk-loaded corpus.
+
 ### Changed (breaking)
+- `update-db` stops with an error when no sync date is recorded and no `--since`
+  is given. It used to fetch the last 7 days only and record the corpus as
+  current, hiding every older change.
+- `update-db` is for small stores: it refuses a corpus made by `db build` (it
+  writes no citation pairs) and more than a million changed works. It selects by
+  update date instead of index date, so citation counts of works that did not
+  otherwise change are no longer refreshed, and it waits and retries when
+  CrossRef refuses a request.
+- `update-db` fails when the CrossRef feed ends early (it used to record the
+  run as complete), and a run started after the recorded sync date no longer
+  moves that date over the gap.
 - `import crossref_local` no longer reads `.env` files. It used to walk
   `.env` files from cwd up to `$HOME` and copy every entry into `os.environ`,
   credentials included, and subprocesses inherited them. SciTeX packages do
@@ -17,7 +45,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in a `.env`, export them in your shell instead. Requires
   `scitex-config>=0.4.2`, which reads no `.env` at all.
 
+### Changed
+- New stores get no index on the works' title, journal, ISSN, year and type or
+  on the citing year: no query uses them, and a very long title could not be
+  stored under one. Existing stores keep theirs.
+
 ### Fixed
+- NUL characters, lone surrogates, explicit nulls and odd dates in a CrossRef
+  record no longer stop an update.
+- The sync date is the UTC date at the start of the run, not the local one.
 - `update-db` without a recorded last sync date now stops and asks for
   `--since`. It used to start seven days back and then record today as the
   last sync, so older changes were skipped for good.

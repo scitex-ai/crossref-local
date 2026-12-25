@@ -57,7 +57,10 @@ dump to download.
 ``crossref-local`` never builds or reads a DSN itself; ``scitex-dev`` owns
 that resolution. Leave the variable unset to use this host's store.
 
-2. Populate and refresh the corpus incrementally from the CrossRef REST API:
+2. Refresh the corpus incrementally from the CrossRef REST API. A store with no
+   recorded sync date needs ``--since YYYY-MM-DD``. To build a whole corpus from
+   CrossRef's yearly public data file, and to keep that one current, see
+   ``crossref-local db --help``; ``update-db`` is for small stores only:
 
 .. code-block:: bash
 

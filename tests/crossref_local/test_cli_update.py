@@ -13,8 +13,10 @@ and was loaded here by file path through ``importlib.spec_from_file_location``
 imported by name like anything else.
 """
 
+import contextlib
 import json
 import os
+from datetime import datetime, timezone
 
 import pytest
 from click.testing import CliRunner
@@ -264,6 +266,169 @@ def test_update_records_the_number_of_records_in_sync_state(after_two_item_updat
     row = sync_state_store().get({"key": "last_update_records"})
     # Assert
     assert row.values["value"] == "2"
+
+
+# ---------------------------------------------------------------------------
+# No recorded date and no --since: stop, never guess a range
+# ---------------------------------------------------------------------------
+def _update(pages, rows=10, **kwargs):
+    return ingest.differential_update(
+        rows=rows, fetch_page=_PagedFetcher(pages), refresh_counts=False, **kwargs
+    )
+
+
+def test_update_without_any_date_asks_for_since(store_env):
+    # Arrange
+    pages = [{"items": [_work("10.1/a")]}]
+    # Act
+    # Assert
+    with pytest.raises(ingest.NoSyncDateError, match="--since"):
+        _update(pages)
+
+
+def test_dry_run_without_any_date_asks_for_since(store_env):
+    # Arrange — a preview of a guessed range would be wrong in the same way.
+    pages = [{"items": [_work("10.1/a")]}]
+    # Act
+    # Assert
+    with pytest.raises(ingest.NoSyncDateError, match="--since"):
+        _update(pages, dry_run=True)
+
+
+@pytest.fixture
+def cli_without_any_date(runner, store_env, feed_env):
+    """Run the CLI on a store that has no sync date, without ``--since``."""
+    return runner.invoke(cli, ["update-db", "--yes"])
+
+
+def test_cli_update_without_any_date_exits_non_zero(cli_without_any_date):
+    # Arrange
+    # Act
+    # Assert
+    assert cli_without_any_date.exit_code == 1
+
+
+def test_cli_update_without_any_date_names_the_option(cli_without_any_date):
+    # Arrange
+    # Act
+    # Assert
+    assert "--since" in cli_without_any_date.output
+
+
+def test_cli_update_without_any_date_writes_nothing(cli_without_any_date):
+    # Arrange
+    # Act
+    rows = works_store().rows()
+    # Assert
+    assert rows == []
+
+
+def test_update_continues_from_the_recorded_date(store_env):
+    # Arrange
+    ingest.set_sync_value("last_sync_date", "2026-02-03")
+    asked = []
+
+    def fetch(since, cursor, rows, mailto):
+        asked.append(since)
+        return {"items": []}
+
+    # Act
+    ingest.differential_update(fetch_page=fetch, refresh_counts=False)
+    # Assert
+    assert asked == ["2026-02-03"]
+
+
+def test_update_records_the_utc_date_of_its_start(store_env):
+    # Arrange
+    before = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    # Act
+    stats = _update([{"items": []}], since="2026-01-01")
+    # Assert
+    after = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    assert stats["last_sync_date"] in (before, after)
+
+
+def test_a_run_that_leaves_a_gap_keeps_the_recorded_date(store_env):
+    # Arrange — complete up to January; a run from March skips February.
+    ingest.set_sync_value("last_sync_date", "2026-01-31")
+    # Act
+    _update([{"items": [_work("10.1/a")]}], since="2026-03-01")
+    # Assert
+    assert ingest.get_last_sync_date() == "2026-01-31"
+
+
+# ---------------------------------------------------------------------------
+# An incomplete feed fails, and never moves the date
+# ---------------------------------------------------------------------------
+_FULL = {"items": [_work("10.1/a"), _work("10.1/b")], "next-cursor": "c"}
+
+INCOMPLETE_FEEDS = {
+    "answer without items": [_FULL, {}],
+    "full page without a cursor": [{**_FULL, "next-cursor": None}],
+    "same page again": [_FULL, _FULL],
+    "fewer than announced": [{"items": [_work("10.1/a")], "total-results": 9}],
+}
+
+
+@pytest.mark.parametrize("name", INCOMPLETE_FEEDS)
+def test_an_incomplete_feed_raises(store_env, name):
+    # Arrange
+    pages = INCOMPLETE_FEEDS[name]
+    # Act
+    # Assert
+    with pytest.raises(ingest.IncompleteFeedError):
+        _update(pages, rows=2, since="2026-01-01")
+
+
+@pytest.mark.parametrize("name", INCOMPLETE_FEEDS)
+def test_an_incomplete_feed_leaves_the_date_alone(store_env, name):
+    # Arrange
+    ingest.set_sync_value("last_sync_date", "2026-01-31")
+    # Act
+    with contextlib.suppress(ingest.IncompleteFeedError):
+        _update(INCOMPLETE_FEEDS[name], rows=2)
+    # Assert
+    assert ingest.get_last_sync_date() == "2026-01-31"
+
+
+@pytest.fixture
+def after_a_huge_feed(store_env):
+    """An update of 100 million announced works; pages after the first fail."""
+    ingest.set_sync_value("last_sync_date", "2026-01-31")
+    fetch = _PagedFetcher([{**_FULL, "total-results": 100_232_007}])
+    message = "not refused"
+    try:
+        ingest.differential_update(rows=2, fetch_page=fetch, refresh_counts=False)
+    except ingest.NotForThisStoreError as refusal:
+        message = str(refusal)
+    return message
+
+
+def test_a_huge_feed_is_refused_with_the_other_route(after_a_huge_feed):
+    # Arrange
+    # Act
+    # Assert
+    assert "db merge" in after_a_huge_feed
+
+
+def test_a_huge_feed_is_refused_before_the_first_work(after_a_huge_feed):
+    # Arrange
+    # Act
+    rows = works_store().rows()
+    # Assert
+    assert rows == []
+
+
+def test_a_repeated_cursor_string_is_not_the_end():
+    # Arrange — CrossRef may answer every page with the same cursor.
+    second = {"items": [_work("10.1/c"), _work("10.1/d")], "next-cursor": "c"}
+    fetch = _PagedFetcher([_FULL, second, {"items": []}])
+    # Act
+    works = list(
+        ingest.iter_crossref_works(since="2026-01-01", rows=2, fetch_page=fetch)
+    )
+    # Assert
+    assert len(works) == 4
 
 
 # ---------------------------------------------------------------------------

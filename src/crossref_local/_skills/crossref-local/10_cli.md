@@ -109,10 +109,11 @@ API health, and the cached corpus counts.
 
 ### `update-db`
 
-Incrementally fill and refresh the corpus from the CrossRef REST API. This
-replaces the retired bulk-build pipeline: there is no dump to download and
-nothing to build, so this is both the initial population and the ongoing
-update.
+Refresh a **small** store from the CrossRef REST API, one work at a time and
+without citation pairs. It refuses more than a million changed works, and any
+corpus made by `db build`; for those see [18_bulk-load.md](18_bulk-load.md). With no recorded sync date and
+no `--since` it stops (exit 1): pass the date up to which the corpus is
+complete. An incomplete run never moves the recorded date.
 
 ```
 crossref-local update-db [OPTIONS]
@@ -120,7 +121,7 @@ crossref-local update-db [OPTIONS]
 
 | Option | Description |
 |--------|-------------|
-| `--since YYYY-MM-DD` | Start date (default: last recorded sync; required when none is recorded) |
+| `--since YYYY-MM-DD` | Start date (default: last recorded sync; required if none is recorded) |
 | `--dry-run` | Preview only — no API calls that write, no store changes |
 | `-y`, `--yes` | **Required** for a real run (non-interactive contract) |
 | `--quiet` | Minimal stdout, for cron |
@@ -129,7 +130,6 @@ crossref-local update-db [OPTIONS]
 crossref-local update-db --yes                      # since last sync
 crossref-local update-db --yes --since 2026-03-01   # explicit start date
 crossref-local update-db --dry-run                  # preview, no writes
-crossref-local update-db --yes --quiet              # cron / unattended
 ```
 
 Exit codes: `0` success, `1` update failed, `2` refused (`--yes` missing on
@@ -137,6 +137,10 @@ a mutating run). `update` is a deprecated alias for this command.
 
 Point `CROSSREF_LOCAL_UPDATE_FEED` at a local JSON feed file to drive the
 same code path with no network (CI, air-gapped hosts).
+
+### `db build` / `build-index` / `status` / `fetch` / `merge`
+
+Build a corpus from the yearly public data file and keep it current: [18_bulk-load.md](13_bulk-load.md).
 
 ### `sync-stats`
 

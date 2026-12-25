@@ -18,9 +18,9 @@ and is now `crossref_local._core.ingest`.
 
 | Old step | Now |
 | --- | --- |
-| Bulk load + differential update | `crossref-local update-db` (`crossref_local._core.ingest`) |
-| Index creation / maintenance | Nothing to run — indexing is declared per field in `crossref_local._core.store` and enforced by the primitive |
-| Full-text index build | Nothing to run — `title` / `abstract` / `authors` are fields on the work, written in the same upsert |
+| Bulk load, index creation, full-text index build | `crossref-local db build` (`crossref_local._build`) — into a new PostgreSQL database |
+| Differential update | `crossref-local db fetch` and `db merge` for a corpus from `db build`; `crossref-local update-db` (`crossref_local._core.ingest`) for a small store |
+| Index maintenance | Nothing to run — PostgreSQL maintains the indexes with each update |
 | Row counts / abstract ratio | `crossref-local sync-stats`, read back by `crossref-local status` |
 | Schema dump / connection check | `crossref-local status` |
 

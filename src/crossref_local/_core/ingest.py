@@ -2,13 +2,17 @@
 # -*- coding: utf-8 -*-
 """Differential (incremental) ingest of CrossRef works into the store.
 
-Refreshes the works collection from the CrossRef REST API instead of the
-~1.5 TB Public Data File dump: only works whose ``from-index-date`` is newer
-than the recorded watermark are fetched and upserted.
+Refreshes the works collection from the CrossRef REST API: only works whose
+``from-update-date`` is newer than the recorded watermark are fetched and
+upserted, one by one, without citation pairs.
+
+FOR SMALL STORES ONLY. A corpus built from the yearly public data file has its
+own way to stay current (``crossref-local db fetch`` and ``db merge``), and this
+module refuses it; it also refuses a range of more than :data:`MAX_WORKS`.
 
 Steps:
     1. Read the watermark from the sync-state collection.
-    2. Deep-page the CrossRef REST API from ``from-index-date=<since>``
+    2. Deep-page the CrossRef REST API from ``from-update-date=<since>``
        (``cursor=*`` -> ``message.next-cursor`` until a short page arrives).
     3. Normalise each CrossRef JSON work into a works record and upsert it.
     4. Advance the watermark ONLY after a successful run, so an interrupted
@@ -23,12 +27,10 @@ vendored loader project under ``vendor/`` to ``sys.path`` to borrow that
 project's row model and table DDL so the incremental path would write rows
 shaped exactly like the bulk loader's.
 
-Both detours existed to agree with a file format. There is no such file and
-no bulk loader to agree with any more: the schema in
-:mod:`crossref_local._core.store` is the single declaration of a work's
-shape, the primitive enforces it, and a field this module does not declare
-raises rather than being silently dropped. So the engine is an ordinary
-module, imported by name.
+Both detours existed to agree with a file format. That file is gone: the
+schema in :mod:`crossref_local._core.store` is the single declaration of a
+work's shape, and :mod:`.normalize` the single way to fill it, shared with
+the bulk loader. So the engine is an ordinary module, imported by name.
 
 There is also no separate index to maintain. ``title`` / ``abstract`` /
 ``authors`` are fields on the record, written in the same upsert — which
@@ -44,17 +46,21 @@ import scitex_logging as slogging
 import os
 import sys
 import time
-import urllib.parse
-import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Callable, Optional, TYPE_CHECKING
 
+from .crossref_api import CrossrefApi
+from .normalize import clean_item, work_values
 from .store import sync_state_store, works_store
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from scitex_dev.store import Store
 
 __all__ = [
+    "IncompleteFeedError",
+    "MAX_WORKS",
+    "NoSyncDateError",
+    "NotForThisStoreError",
     "differential_update",
     "get_last_sync_date",
     "iter_crossref_works",
@@ -63,11 +69,17 @@ __all__ = [
     "work_values",
 ]
 
-# CrossRef REST works endpoint + polite-pool contact. CrossRef asks API
-# users to include a ``mailto`` to join the faster "polite pool".
-CROSSREF_API_URL = "https://api.crossref.org/works"
-DEFAULT_MAILTO = "crossref-local@scitex.ai"
 DEFAULT_ROWS = 1000
+
+#: The most works one run accepts. They are written one at a time, each with an
+#: operation-log row, at some hundreds a second; CrossRef changes about 100,000
+#: a day.
+MAX_WORKS = 1_000_000
+
+_BULK_ROUTE = (
+    "Build a corpus with `crossref-local db build`, and keep it current with "
+    "`crossref-local db fetch` and `crossref-local db merge`."
+)
 
 #: How many upserts share one transaction. The primitive commits per
 #: operation outside a batch, and one logical upsert costs three statements,
@@ -77,16 +89,29 @@ BATCH_SIZE = 500
 logger = slogging.getLogger(__name__)
 
 
+class IncompleteFeedError(RuntimeError):
+    """The feed ended early. Nothing may be recorded as synced."""
+
+
+class NoSyncDateError(RuntimeError):
+    """No sync date is recorded and the caller gave none."""
+
+
+class NotForThisStoreError(RuntimeError):
+    """This route would be too slow, or would leave the corpus incomplete."""
+
+
 # ---------------------------------------------------------------------------
 # Watermark helpers
 # ---------------------------------------------------------------------------
 def get_last_sync_date(store: "Optional[Store]" = None) -> Optional[str]:
-    """Return the recorded ``last_sync_date``, or ``None`` if unset."""
+    """Return the recorded ``last_sync_date``, or ``None`` if unset.
+
+    A store that cannot be read raises. Answering ``None`` there would report
+    "never synced" for a corpus whose date is merely out of reach.
+    """
     store = store if store is not None else sync_state_store()
-    try:
-        row = store.get({"key": "last_sync_date"})
-    except Exception:
-        return None
+    row = store.get({"key": "last_sync_date"})
     if row is None:
         return None
     value = row.values.get("value")
@@ -133,46 +158,49 @@ def _make_feed_fetcher(pages: list) -> "Callable[[str, str, int, str], dict]":
     return fetch
 
 
-def http_fetch_page(since: str, cursor: str, rows: int, mailto: str) -> dict:
+def http_fetch_page(since: str, cursor: str, rows: int, mailto: "Optional[str]") -> dict:
     """Fetch one page of the CrossRef ``/works`` cursor feed.
 
     Returns the parsed ``message`` object, which carries ``items`` and
-    ``next-cursor``. This is the ONLY function that touches the network; an
+    ``next-cursor``. This is the ONLY function here that touches the network; an
     offline feed file (``CROSSREF_LOCAL_UPDATE_FEED``) short-circuits it,
     and tests may also inject a fetcher directly.
     """
-    params = {
-        "filter": f"from-index-date:{since}",
-        "rows": str(rows),
-        "cursor": cursor,
-        "mailto": mailto,
-    }
-    url = f"{CROSSREF_API_URL}?{urllib.parse.urlencode(params)}"
-    req = urllib.request.Request(url, headers={"User-Agent": mailto})
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
-    return payload.get("message", {})
+    return CrossrefApi(contact=mailto, say=logger.warning).message(
+        filter=f"from-update-date:{since}", rows=rows, cursor=cursor
+    )
 
 
 def iter_crossref_works(
     since: str,
     rows: int = DEFAULT_ROWS,
-    mailto: str = DEFAULT_MAILTO,
+    mailto: Optional[str] = None,
     fetch_page: "Optional[Callable[[str, str, int, str], dict]]" = None,
+    max_works: Optional[int] = None,
 ):
     """Yield CrossRef work items via cursor deep-paging.
 
     Starts at ``cursor=*`` and follows ``message.next-cursor`` until a page
     returns fewer than ``rows`` items (the deep-paging terminator).
 
+    Raises :class:`IncompleteFeedError` when the feed stops before its end: an
+    answer without ``items``, a full page with no cursor to go on with, the
+    same full page twice, or fewer works than ``total-results`` announced.
+    Ending quietly there would let the caller record a sync date that covers
+    works it never received.
+
     Parameters
     ----------
     since : str
-        Start date (``YYYY-MM-DD``) for the ``from-index-date`` filter.
+        Start date (``YYYY-MM-DD``) for the ``from-update-date`` filter.
     rows : int
         Page size requested from the API.
-    mailto : str
-        Polite-pool contact email.
+    mailto : str, optional
+        Contact address to name in requests; by default the one in
+        ``CROSSREF_LOCAL_CONTACT_EMAIL``, or none.
+    max_works : int, optional
+        Raise :class:`NotForThisStoreError` before the first work when the feed
+        announces more than this.
     fetch_page : callable, optional
         Injected page fetcher ``(since, cursor, rows, mailto) -> message``.
         Defaults to :func:`http_fetch_page`. Tests pass a fake here so no
@@ -184,90 +212,50 @@ def iter_crossref_works(
             fetch_page = _make_feed_fetcher(feed)
     fetch = fetch_page or http_fetch_page
     cursor = "*"
+    seen = 0
+    announced = None
+    previous = None
     while True:
         message = fetch(since, cursor, rows, mailto)
-        items = message.get("items", [])
-        for item in items:
-            yield item
+        items = message.get("items")
+        if items is None:
+            raise IncompleteFeedError(
+                f"CrossRef answered without an item list after {seen:,} works."
+            )
+        if announced is None:
+            announced = message.get("total-results")
+            if max_works and isinstance(announced, int) and announced > max_works:
+                raise NotForThisStoreError(
+                    f"CrossRef announces {announced:,} works changed since {since}, "
+                    f"more than the {max_works:,} this command accepts. {_BULK_ROUTE}"
+                )
+        # The API may repeat one cursor string for every page, so an unchanged
+        # cursor is not the end. An unchanged full PAGE is a feed that is stuck.
+        dois = [item.get("DOI") for item in items]
+        if len(items) >= rows and dois == previous:
+            raise IncompleteFeedError(
+                f"CrossRef sent the same page twice after {seen:,} works."
+            )
+        previous = dois
+        yield from items
+        seen += len(items)
         # Deep-paging terminates when a page is not full.
         if len(items) < rows:
             break
-        next_cursor = message.get("next-cursor")
-        if not next_cursor or next_cursor == cursor:
-            break
-        cursor = next_cursor
+        cursor = message.get("next-cursor")
+        if not cursor:
+            raise IncompleteFeedError(
+                f"CrossRef sent a full page without a cursor after {seen:,} works."
+            )
+    if isinstance(announced, int) and seen < announced:
+        raise IncompleteFeedError(
+            f"CrossRef announced {announced:,} works but sent {seen:,}."
+        )
 
 
 # ---------------------------------------------------------------------------
-# Normalisation + upsert
+# Upsert (the normalisation is .normalize, shared with the bulk loader)
 # ---------------------------------------------------------------------------
-def _flatten_authors(item: dict) -> str:
-    """Flatten a CrossRef ``author`` list into a searchable string."""
-    authors = item.get("author") or []
-    names = []
-    for author in authors:
-        if isinstance(author, dict):
-            given = author.get("given", "")
-            family = author.get("family", "")
-            if given or family:
-                names.append(f"{given} {family}".strip())
-    return " | ".join(names)
-
-
-def _first(value) -> str:
-    """First element of a CrossRef list-valued field, or ``""``."""
-    if isinstance(value, list) and value:
-        return str(value[0])
-    return ""
-
-
-def _published_year(item: dict) -> Optional[int]:
-    """The publication year, or ``None`` when CrossRef did not give one."""
-    for key in ("published", "published-print", "published-online", "issued"):
-        parts = (item.get(key) or {}).get("date-parts") or []
-        if parts and parts[0]:
-            try:
-                return int(parts[0][0])
-            except (TypeError, ValueError):
-                continue
-    return None
-
-
-def work_values(item: dict) -> Optional[dict]:
-    """Map one CrossRef JSON work onto the works schema.
-
-    Returns ``None`` for an item with no DOI — there is nothing to key it
-    by, and inventing a key would put a record in the collection that no
-    lookup could ever find again.
-
-    The denormalised fields are not a cache of ``metadata``; they are what
-    every non-point-lookup in this package reads. Search reads ``title`` /
-    ``abstract`` / ``authors``; the impact-factor calculations read
-    ``issn`` / ``year`` / ``work_type`` / ``reference_count`` /
-    ``referenced_by_count``. Those used to be ``json_extract`` expressions
-    evaluated by the engine on every row; the store cannot evaluate
-    anything, so they are computed once here, at write time.
-    """
-    doi = (item.get("DOI") or "").lower()
-    if not doi:
-        return None
-
-    references = item.get("reference")
-    return {
-        "doi": doi,
-        "metadata": item,
-        "title": _first(item.get("title")),
-        "abstract": item.get("abstract") or "",
-        "authors": _flatten_authors(item),
-        "container_title": _first(item.get("container-title")),
-        "issn": _first(item.get("ISSN")),
-        "year": _published_year(item),
-        "work_type": item.get("type") or "",
-        "referenced_by_count": item.get("is-referenced-by-count") or 0,
-        "reference_count": len(references) if isinstance(references, list) else 0,
-    }
-
-
 def upsert_work(store: "Store", item: dict) -> bool:
     """Normalise and upsert a single CrossRef work. Returns whether it wrote.
 
@@ -278,7 +266,7 @@ def upsert_work(store: "Store", item: dict) -> bool:
     """
     from scitex_dev.store import ANY_REVISION
 
-    values = work_values(item)
+    values = work_values(clean_item(item))
     if values is None:
         return False
     store.put(values, expected_revision=ANY_REVISION)
@@ -291,12 +279,13 @@ def upsert_work(store: "Store", item: dict) -> bool:
 def differential_update(
     since: Optional[str] = None,
     rows: int = DEFAULT_ROWS,
-    mailto: str = DEFAULT_MAILTO,
+    mailto: Optional[str] = None,
     dry_run: bool = False,
     fetch_page: "Optional[Callable[[str, str, int, str], dict]]" = None,
     store: "Optional[Store]" = None,
     sync_store: "Optional[Store]" = None,
     refresh_counts: bool = True,
+    max_works: Optional[int] = MAX_WORKS,
 ) -> dict:
     """Run the incremental CrossRef update.
 
@@ -304,11 +293,11 @@ def differential_update(
     ----------
     since : str, optional
         Override start date (``YYYY-MM-DD``). Defaults to the recorded
-        watermark.
+        watermark. With neither, the run stops with :class:`NoSyncDateError`.
     rows : int
         API page size.
-    mailto : str
-        Polite-pool contact email.
+    mailto : str, optional
+        Contact address to name in requests.
     dry_run : bool
         Page the API to COUNT what would be upserted; write nothing.
     fetch_page : callable, optional
@@ -317,6 +306,15 @@ def differential_update(
         Works and sync-state stores; this host's are opened otherwise.
     refresh_counts : bool
         Recompute the exact-count cache after a successful run.
+    max_works : int, optional
+        Refuse a feed that announces more works than this.
+
+    Raises
+    ------
+    NoSyncDateError
+        No date is recorded and none was given.
+    NotForThisStoreError
+        The store holds a bulk-loaded corpus, or the feed is too large.
 
     Returns
     -------
@@ -333,23 +331,43 @@ def differential_update(
     """
     sync = sync_store if sync_store is not None else sync_state_store()
 
-    # Resolve start date: explicit `since` > recorded watermark. Never guess.
+    # A bulk-loaded corpus has citation pairs, which this route does not write,
+    # and moving its date here would hide that from `db merge` for good.
+    from .stats import COVERAGE_KEY
+
+    if sync.get({"key": COVERAGE_KEY}) is not None:
+        raise NotForThisStoreError(
+            "This is a bulk-loaded corpus. `update-db` writes no citation pairs "
+            "and would leave it incomplete. Use `crossref-local db fetch` and "
+            "`crossref-local db merge`."
+        )
+
+    # Explicit `since` > recorded watermark > stop. There is no default range:
+    # a guess such as "the last 7 days" leaves every older change out, and then
+    # records a sync date that says they are in.
+    recorded = get_last_sync_date(sync)
     if since is None:
-        since = get_last_sync_date(sync)
+        since = recorded
         if since:
             logger.info("Last sync date: %s", since)
     if since is None:
-        raise ValueError(
-            "no last sync date is recorded in this store, so the start date "
-            "is unknown. Pass --since YYYY-MM-DD: the date up to which the "
-            "corpus is known to be complete."
+        raise NoSyncDateError(
+            "No last sync date is recorded in this store. Pass --since "
+            "YYYY-MM-DD with the date up to which the corpus is complete."
         )
+    datetime.strptime(since, "%Y-%m-%d")
 
-    today = datetime.now().strftime("%Y-%m-%d")
+    # The UTC date at the START of the run. East of Greenwich the local date is
+    # ahead of CrossRef's, and the works indexed in between would be skipped.
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     start_time = time.time()
 
     works = iter_crossref_works(
-        since=since, rows=rows, mailto=mailto, fetch_page=fetch_page
+        since=since,
+        rows=rows,
+        mailto=mailto,
+        fetch_page=fetch_page,
+        max_works=max_works,
     )
 
     if dry_run:
@@ -366,6 +384,7 @@ def differential_update(
 
     target = store if store is not None else works_store()
     upserted = 0
+    without_doi = 0
     pending = 0
     batch = target.batch()
     batch.__enter__()
@@ -374,6 +393,8 @@ def differential_update(
             if upsert_work(target, item):
                 upserted += 1
                 pending += 1
+            else:
+                without_doi += 1
             if pending >= BATCH_SIZE:
                 batch.__exit__(None, None, None)
                 logger.info("Upserted %s works...", f"{upserted:,}")
@@ -387,8 +408,17 @@ def differential_update(
         batch.__exit__(None, None, None)
 
     # Advance the watermark ONLY after a successful pass, so an interrupted
-    # run re-covers the same range (no gaps).
-    set_sync_value("last_sync_date", today, sync)
+    # run re-covers the same range (no gaps). A run that started LATER than the
+    # recorded date leaves a gap between the two, so it keeps the recorded one.
+    if recorded and since > recorded:
+        logger.warning(
+            "This run started at %s but the corpus is complete only up to %s; "
+            "the sync date stays %s.", since, recorded, recorded,
+        )
+        new_date = recorded
+    else:
+        new_date = today
+        set_sync_value("last_sync_date", today, sync)
     set_sync_value(
         "last_update_completed", time.strftime("%Y-%m-%d %H:%M:%S"), sync
     )
@@ -414,13 +444,16 @@ def differential_update(
     logger.info("=" * 60)
     logger.info("Differential update complete!")
     logger.info("  Records upserted: %s", f"{upserted:,}")
-    logger.info("  New last_sync_date: %s", today)
+    if without_doi:
+        logger.warning("  Records without a DOI, not stored: %s", without_doi)
+    logger.info("  last_sync_date: %s", new_date)
     logger.info("  Elapsed: %.1f minutes", elapsed / 60)
 
     return {
         "records_upserted": upserted,
         "elapsed_seconds": elapsed,
-        "last_sync_date": today,
+        "last_sync_date": new_date,
+        "records_without_doi": without_doi,
     }
 
 
@@ -440,8 +473,8 @@ def main(argv: "Optional[list[str]]" = None) -> None:
         help=f"API page size (default: {DEFAULT_ROWS})",
     )
     parser.add_argument(
-        "--mailto", type=str, default=DEFAULT_MAILTO,
-        help="Polite-pool contact email.",
+        "--mailto", type=str, default=None,
+        help="Contact address to name in requests.",
     )
     parser.add_argument(
         "--dry-run", action="store_true",

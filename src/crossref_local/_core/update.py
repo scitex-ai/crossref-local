@@ -32,7 +32,7 @@ def update(
     ----------
     since : str, optional
         Override start date (``YYYY-MM-DD``). Defaults to the recorded
-        ``last_sync_date``.
+        ``last_sync_date``; with none recorded, ``since`` is required.
     dry_run : bool
         Preview only — count what would be upserted without writing.
 
