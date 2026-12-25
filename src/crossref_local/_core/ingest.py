@@ -321,6 +321,13 @@ def differential_update(
     dict
         Statistics: ``records_upserted``, ``elapsed_seconds``,
         ``last_sync_date`` (and ``dry_run`` when applicable).
+
+    Raises
+    ------
+    ValueError
+        No ``since`` was given and no watermark is recorded. Guessing a date
+        would skip every older change for good, because a successful run then
+        records today as the watermark.
     """
     sync = sync_store if sync_store is not None else sync_state_store()
 
@@ -458,7 +465,8 @@ def main(argv: "Optional[list[str]]" = None) -> None:
     )
     parser.add_argument(
         "--since", type=str, default=None,
-        help="Override start date (YYYY-MM-DD). Default: read from the store.",
+        help="Start date (YYYY-MM-DD). Default: the last sync date recorded in "
+        "the store; required when none is recorded.",
     )
     parser.add_argument(
         "--rows", type=int, default=DEFAULT_ROWS,

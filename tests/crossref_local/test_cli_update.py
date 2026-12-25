@@ -556,6 +556,56 @@ def test_cli_update_quiet_prints_a_one_line_summary(runner, store_env, feed_env)
     assert result.stdout.strip().startswith("2 ")
 
 
+# ---------------------------------------------------------------------------
+# No recorded start date: stop, never guess
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def cli_without_a_start_date(runner, store_env, feed_env):
+    """Update a store that records no last sync, without ``--since``."""
+    return runner.invoke(cli, ["update-db", "--yes"])
+
+
+def test_cli_update_without_a_start_date_fails(cli_without_a_start_date):
+    # Arrange
+    # Act
+    # Assert
+    assert cli_without_a_start_date.exit_code == 1
+
+
+def test_cli_update_without_a_start_date_names_the_option(
+    cli_without_a_start_date,
+):
+    # Arrange
+    # Act
+    # Assert
+    assert "--since YYYY-MM-DD" in cli_without_a_start_date.output
+
+
+def test_cli_update_without_a_start_date_records_no_sync(
+    cli_without_a_start_date,
+):
+    # Arrange: a recorded date here would hide the gap from every later run.
+    # Act
+    value = ingest.get_last_sync_date()
+    # Assert
+    assert value is None
+
+
+def test_second_update_starts_at_the_recorded_date(after_two_item_update):
+    # Arrange
+    starts = []
+
+    def fetch(since, cursor, rows, mailto):
+        starts.append(since)
+        return {"items": [], "next-cursor": None}
+
+    recorded = ingest.get_last_sync_date()
+    # Act
+    ingest.differential_update(fetch_page=fetch, refresh_counts=False)
+    # Assert
+    assert starts == [recorded]
+
+
 @pytest.fixture
 def cli_without_yes(runner, store_env, feed_env):
     """Invoke the mutating command with no ``--yes``."""

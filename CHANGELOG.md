@@ -54,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - NUL characters, lone surrogates, explicit nulls and odd dates in a CrossRef
   record no longer stop an update.
 - The sync date is the UTC date at the start of the run, not the local one.
+- `update-db` without a recorded last sync date now stops and asks for
+  `--since`. It used to start seven days back and then record today as the
+  last sync, so older changes were skipped for good.
 - `scitex-dev ecosystem audit-all crossref-local` reports 0 errors (it reported 53).
   - Optional server and MCP imports are guarded and name their extra: fastapi, pydantic and uvicorn come from `[api]`, fastmcp from `[mcp]`. `[api]` and `[dev]` now declare pydantic.
   - The impact-factor moving average no longer needs numpy.
@@ -63,6 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `uninstall` takes `--yes`;
   - `status` takes `--json`;
   - `completion print --shell X` replaces the noun leaves `bash` / `zsh` / `fish`, which remain as hidden aliases.
+
+### Changed
+
+- CI: the docs check can run on GitHub's own machines when the organization
+  variable `CI_CHECKS_RUNS_ON` says so. Releases stay on our runners.
 
 ## [0.9.0] - 2026-08-30
 

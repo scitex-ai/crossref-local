@@ -12,9 +12,13 @@ jobs:
     # suppress the tag-push and release workflows when the auto-commit
     # is the most recent commit on develop at release time.
     if: "!contains(github.event.head_commit.message, 'docs(sphinx_html): refresh from CI build')"
-    # PS-169: hosted runners are forbidden (operator mandate 2026-07-14) —
-    # use the self-hosted pool, overridable via the CI_RUNS_ON repo variable.
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","Linux","X64","scitex-ci"]') }}
+    # CI_CHECKS_RUNS_ON sends the checks of public repositories to GitHub's own
+    # machines (the operator, 25 December 2026).
+    runs-on: >-
+      ${{ fromJSON((github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name != github.repository
+          && '["ubuntu-latest"]')
+          || vars.CI_CHECKS_RUNS_ON || vars.CI_RUNS_ON || '["ubuntu-latest"]') }}
     permissions:
       contents: write
     steps:
