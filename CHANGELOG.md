@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `find_by_title(title)` and `GET /titles` return the works with exactly this
   title, without regard to case and punctuation. Bulk-loaded corpora answer from
   their title index; others compare the hits of a text search.
+- In a bulk-loaded corpus, a search lists the works first whose whole title is
+  the query.
 - `info()` and `/info` say how recent the corpus is: `last_sync_date`, and
   `complete_up_to` for a corpus filled by a bulk load (otherwise null: not
   known).
