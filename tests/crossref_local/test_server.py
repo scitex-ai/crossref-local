@@ -239,6 +239,23 @@ def test_works_search_query_field_echoes_supplied_q_parameter(client):
     assert data["query"] == "cancer"
 
 
+def test_titles_finds_the_seeded_work_by_its_whole_title(client):
+    # Arrange
+    found = client.get("/works?q=neuroscience&limit=1").json()["results"][0]
+    # Act
+    data = client.get("/titles", params={"title": found["title"].upper()}).json()
+    # Assert
+    assert found["doi"] in [work["doi"] for work in data["results"]]
+
+
+def test_titles_answers_an_unknown_title_with_an_empty_list(client):
+    # Arrange
+    # Act
+    response = client.get("/titles", params={"title": "no such work anywhere"})
+    # Assert
+    assert (response.status_code, response.json()["results"]) == (200, [])
+
+
 def test_works_search_sends_the_year_bounds_back(client):
     # Arrange
     # Act

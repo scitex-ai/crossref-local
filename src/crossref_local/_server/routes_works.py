@@ -10,7 +10,7 @@ except ImportError as _exc:  # optional capability
         "This feature needs the optional extra: pip install 'crossref-local[api]'"
     ) from _exc
 
-from .._core import fts
+from .._core import fts, titles
 from .._core.models import Work
 from .._core.store import works_store
 from .._impact_factor import impact_factor_for_issn
@@ -18,6 +18,7 @@ from .models import (
     BatchRequest,
     BatchResponse,
     SearchResponse,
+    TitleResponse,
     WorkResponse,
 )
 
@@ -123,6 +124,37 @@ def search_works(
         year_from=year_from,
         year_to=year_to,
     )
+
+
+@router.get("/titles", response_model=TitleResponse)
+def find_by_title(
+    title: str = Query(..., description="The whole title"),
+    limit: int = Query(10, ge=1, le=100, description="Max results"),
+):
+    """
+    Works whose whole title is this one, without case and punctuation.
+
+    Examples:
+        /titles?title=The Protein Data Bank
+    """
+    found = titles.find_by_title(title, limit)
+    results = [
+        WorkResponse(
+            doi=w.doi,
+            title=w.title,
+            authors=w.authors,
+            year=w.year,
+            journal=w.journal,
+            issn=w.issn,
+            volume=w.volume,
+            issue=w.issue,
+            page=w.page,
+            abstract=w.abstract,
+            citation_count=w.citation_count,
+        )
+        for w in found
+    ]
+    return TitleResponse(title=title, returned=len(results), results=results)
 
 
 @router.get("/works/{doi:path}", response_model=Optional[WorkResponse])

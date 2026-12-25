@@ -217,6 +217,28 @@ class RemoteClient:
             limit_info=limit_info,
         )
 
+    def find_by_title(self, title: str, limit: int = 10) -> List[Work]:
+        """
+        Get the works whose whole title is ``title``.
+
+        Args:
+            title: The whole title; case and punctuation make no difference
+            limit: Maximum works to return
+
+        Returns:
+            List of works, ordered by DOI
+
+        Raises:
+            ConnectionError: the server is too old to look up titles
+        """
+        data = self._request("/titles", {"title": title, "limit": limit})
+        if data is None:  # 404: no title found is an empty list, not this
+            raise ConnectionError(
+                f"The server at {self.base_url} cannot look up titles. "
+                "Update crossref-local there."
+            )
+        return [Work(**item) for item in data["results"]]
+
     def get(self, doi: str) -> Optional[Work]:
         """
         Get a work by DOI.

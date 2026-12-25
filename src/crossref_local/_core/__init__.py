@@ -6,6 +6,7 @@ from .api import (
     configure_http,
     configure_remote,
     count,
+    find_by_title,
     enrich,
     enrich_dois,
     exists,
@@ -43,6 +44,7 @@ __all__ = [
     # API functions
     "search",
     "count",
+    "find_by_title",
     "get",
     "get_many",
     "exists",

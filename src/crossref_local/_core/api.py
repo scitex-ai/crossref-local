@@ -17,10 +17,12 @@ from .config import Config
 from .models import SearchResult, Work
 from .stats import refresh_stats
 from .store import close_stores, works_store
+from . import titles
 
 __all__ = [
     "search",
     "count",
+    "find_by_title",
     "get",
     "get_many",
     "exists",
@@ -130,6 +132,29 @@ def count(
         )
         return result.total
     return fts.count(query, year_from=year_from, year_to=year_to)
+
+
+def find_by_title(title: str, limit: int = 10) -> List[Work]:
+    """
+    Get the works whose whole title is ``title``.
+
+    Upper and lower case and punctuation make no difference. Several works can
+    share a title ("Editorial"), so this returns a list, ordered by DOI.
+
+    Args:
+        title: The whole title
+        limit: Maximum works to return
+
+    Returns:
+        List of works; empty if none has this title
+
+    Example:
+        >>> from crossref_local import find_by_title
+        >>> works = find_by_title("The Protein Data Bank")
+    """
+    if Config.get_mode() == "http":
+        return _get_http_client().find_by_title(title, limit=limit)
+    return titles.find_by_title(title, limit)
 
 
 def get(doi: str) -> Optional[Work]:

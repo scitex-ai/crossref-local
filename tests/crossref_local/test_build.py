@@ -723,6 +723,7 @@ def test_an_exact_title_is_looked_up_through_an_index(corpus):
         ("遠隔操作の品質：測定", "遠隔操作の品質 測定"),
         ("Über–Größe, naïve β-test", "über größe naïve β test"),
         ("Квантовая теория", "квантовая теория"),
+        ("«Why now?»", "why now"),
     ],
 )
 def test_the_title_key_keeps_letters_of_every_script(corpus, title, key):
@@ -736,6 +737,31 @@ def test_the_title_key_keeps_letters_of_every_script(corpus, title, key):
     made = query(corpus, f"SELECT {schema.title_key(repr(title), collation)}")
     # Assert
     assert made == [(key,)]
+
+
+def test_an_exact_title_is_found_in_a_bulk_corpus(corpus):
+    # Arrange
+    from crossref_local._core.titles import find_by_title
+
+    doi, title = query(
+        corpus, f"SELECT doi, title FROM {WORKS} WHERE title <> '' ORDER BY doi"
+    )[0]
+    # Act
+    with serving(corpus):
+        works = find_by_title(f"{title.upper()}?")
+    # Assert
+    assert doi in [work.doi for work in works]
+
+
+def test_a_bulk_corpus_answers_titles_from_its_index(corpus):
+    # Arrange
+    from crossref_local._core.titles import _dois_from_index
+
+    # Act
+    with serving(corpus):
+        dois = _dois_from_index("a title that no generated work has", 10)
+    # Assert — None would mean that the index was not used.
+    assert dois == []
 
 
 def test_the_coverage_is_readable_by_a_server(corpus):
