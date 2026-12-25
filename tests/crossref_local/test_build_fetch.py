@@ -132,6 +132,16 @@ def _drop_an_item(message):
     message["items"] = message["items"][:-1]
 
 
+def _without(number):
+    """A fault that loses one work of the first day."""
+    lost = f"10.1/{DAYS[0]}.{number}"
+
+    def lose(message):
+        message["items"] = [i for i in message["items"] if i["DOI"] != lost]
+
+    return lose
+
+
 def _drop_the_cursor(message):
     message["next-cursor"] = None
 
@@ -189,6 +199,38 @@ def test_an_empty_page_before_the_end_is_asked_for_again(tmp_path):
     )
 
 
+def test_a_short_page_before_the_end_is_asked_for_again(tmp_path):
+    # Arrange — request 3 is the second page.
+    with CrossrefServer(works(2_300, DAYS[:1]), {3: _drop_an_item}) as server:
+        # Act
+        run(server, tmp_path, until=DAYS[0])
+        starts = [r for r in server.requests if r.get("cursor") == "*"]
+    # Assert
+    assert (len(starts), dois(tmp_path / "2026-03-01.jsonl.gz")) == (
+        1,
+        expected(server, DAYS[0]),
+    )
+
+
+def test_a_short_page_that_is_gone_when_asked_again_does_not_stop_the_day(tmp_path):
+    # Arrange
+    faults = {3: _drop_an_item, 4: PASSING_FAULTS["lost cursor"]}
+    with CrossrefServer(works(2_300, DAYS[:1]), faults) as server:
+        # Act
+        run(server, tmp_path, until=DAYS[0])
+    # Assert
+    assert dois(tmp_path / "2026-03-01.jsonl.gz") == expected(server, DAYS[0])
+
+
+def test_a_last_page_is_not_asked_for_again(tmp_path):
+    # Arrange
+    with CrossrefServer(works(2_300, DAYS[:1])) as server:
+        # Act
+        run(server, tmp_path, until=DAYS[0])
+    # Assert — the count and three pages.
+    assert len(server.requests) == 4
+
+
 def test_a_listing_that_keeps_breaking_is_cut_in_halves(tmp_path):
     # Arrange — the whole day breaks on its second page, three times.
     faults = dict.fromkeys(range(2, 5), PASSING_FAULTS["cursor missing"])
@@ -204,9 +246,10 @@ def test_a_listing_that_keeps_breaking_is_cut_in_halves(tmp_path):
 
 
 def test_two_readings_that_lose_different_works_make_a_whole_day(tmp_path):
-    # Arrange — requests 2-4 are the first reading (1,000, 999 and 300 works),
-    # then an empty page three times; request 8 starts the second reading.
-    faults = {3: _drop_an_item, 8: _drop_an_item}
+    # Arrange — requests 2-11 are the first reading: 1,000 works, 999 (three
+    # times), 300 (three times) and three empty pages; 12 starts the second.
+    faults = dict.fromkeys(range(3, 9), _without("1500"))
+    faults |= dict.fromkeys(range(12, 22), _without("1600"))
     with CrossrefServer(works(2_300, DAYS[:1]), faults) as server:
         # Act
         run(server, tmp_path, until=DAYS[0])
@@ -219,13 +262,11 @@ def test_two_readings_that_lose_different_works_make_a_whole_day(tmp_path):
 
 
 def test_works_that_left_the_day_do_not_hide_a_missing_one(tmp_path):
-    # Arrange — both of the first readings lose the same work, and another work
-    # moves to a later day in between (at request 5, after the last page).
-    def lose(message):
-        lost = "10.1/2026-03-01.1500"
-        message["items"] = [i for i in message["items"] if i["DOI"] != lost]
-
-    faults = {3: lose, 5: lambda _: server.works.pop(7), 8: lose, 9: lose}
+    # Arrange — both of the first readings (requests 2-11 and 12-21) lose the
+    # same work, and another work moves to a later day in between (request 9,
+    # after the last page).
+    faults = dict.fromkeys(range(2, 22), _without("1500"))
+    faults[9] = lambda _: server.works.pop(7)
     with CrossrefServer(works(2_300, DAYS[:1]), faults) as server:
         # Act
         run(server, tmp_path, until=DAYS[0])
