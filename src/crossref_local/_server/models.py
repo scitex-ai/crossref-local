@@ -78,6 +78,10 @@ class InfoResponse(BaseModel):
     citations: Optional[int] = 0
     counts_source: str = "unavailable"
     counts_computed_at: Optional[str] = None
+    #: Changes were last taken from CrossRef up to this date (YYYY-MM-DD).
+    last_sync_date: Optional[str] = None
+    #: Every work up to this date is in; None when that is not known.
+    complete_up_to: Optional[str] = None
     store: str
 
 

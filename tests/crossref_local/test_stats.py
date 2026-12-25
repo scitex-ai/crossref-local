@@ -27,6 +27,7 @@ from crossref_local._core.stats import (
     count_works,
     get_counts,
     read_cached_counts,
+    read_recency,
     refresh_stats,
 )
 from crossref_local._core.store import (
@@ -69,6 +70,28 @@ def seeded(store_env):
             expected_revision=NEW_RECORD,
         )
     return store_env
+
+
+# ---------- how recent the corpus is ----------
+
+
+def test_recency_is_not_known_for_a_corpus_never_synced(seeded):
+    # Arrange
+    # Act
+    recency = read_recency()
+    # Assert
+    assert recency == {"last_sync_date": None, "complete_up_to": None}
+
+
+def test_a_sync_without_a_bulk_load_does_not_claim_completeness(seeded):
+    # Arrange
+    from crossref_local._core.ingest import set_sync_value
+
+    set_sync_value("last_sync_date", "2026-01-31")
+    # Act
+    recency = read_recency()
+    # Assert
+    assert recency == {"last_sync_date": "2026-01-31", "complete_up_to": None}
 
 
 # ---------- the counters ----------
@@ -317,6 +340,17 @@ def db_mode_info(seeded):
         yield crossref_local.info
     finally:
         Config.reset()
+
+
+def test_info_carries_the_last_sync_date(db_mode_info):
+    # Arrange
+    from crossref_local._core.ingest import set_sync_value
+
+    set_sync_value("last_sync_date", "2026-01-31")
+    # Act
+    info = db_mode_info()
+    # Assert
+    assert info["last_sync_date"] == "2026-01-31"
 
 
 def test_info_reports_the_store_it_would_read(db_mode_info):

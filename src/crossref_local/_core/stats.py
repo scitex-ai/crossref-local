@@ -56,6 +56,7 @@ __all__ = [
     "read_cached_counts",
     "get_counts",
     "read_coverage",
+    "read_recency",
     "refresh_stats",
 ]
 
@@ -205,6 +206,26 @@ def read_coverage(sync_store=None) -> _Optional[dict]:
     return {
         **json.loads(row.values["value"]),
         "last_sync_date": get_last_sync_date(sync),
+    }
+
+
+def read_recency(sync_store=None) -> dict:
+    """How far the corpus reaches, for ``info()``. Two reads, never a scan.
+
+    ``last_sync_date`` is the date up to which changes were last taken from
+    CrossRef. ``complete_up_to`` is the same date, but only for a corpus that
+    a bulk load filled first. Without one, older works may be missing whatever
+    the sync date says, so it is ``None``: not known.
+    """
+    from .ingest import get_last_sync_date
+    from .store import sync_state_store
+
+    sync = sync_store if sync_store is not None else sync_state_store()
+    synced = get_last_sync_date(sync)
+    bulk_loaded = sync.get({"key": COVERAGE_KEY}) is not None
+    return {
+        "last_sync_date": synced,
+        "complete_up_to": synced if bulk_loaded else None,
     }
 
 

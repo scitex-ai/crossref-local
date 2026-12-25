@@ -122,10 +122,12 @@ def _info_sync() -> dict:
     — never a scan. See ``_core/stats.py``.
     """
     from .._core.stats import get_counts as _get_counts
+    from .._core.stats import read_recency as _read_recency
 
     return {
         "store": _Config.describe_store(),
         **_get_counts(),
+        **_read_recency(),
     }
 
 

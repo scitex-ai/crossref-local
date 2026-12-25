@@ -139,6 +139,14 @@ def test_info_endpoint_returns_200_status(client):
     assert response.status_code == 200
 
 
+def test_info_endpoint_says_how_recent_the_corpus_is(client):
+    # Arrange
+    # Act
+    data = client.get("/info").json()
+    # Assert
+    assert {"last_sync_date", "complete_up_to"} <= set(data)
+
+
 def test_info_endpoint_includes_total_papers_field(client):
     # Arrange
     # Act

@@ -110,7 +110,7 @@ def info():
     numbers.
     """
     from .._core.config import Config
-    from .._core.stats import get_counts
+    from .._core.stats import get_counts, read_recency
     from .models import InfoResponse
 
     counts = get_counts()
@@ -122,6 +122,7 @@ def info():
         counts_source=counts["counts_source"],
         counts_computed_at=counts["counts_computed_at"],
         store=Config.describe_store(),
+        **read_recency(),
     )
 
 

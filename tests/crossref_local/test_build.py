@@ -756,6 +756,17 @@ def test_the_coverage_is_readable_by_a_server(corpus):
     }
 
 
+def test_info_says_up_to_which_date_a_bulk_corpus_is_complete(corpus):
+    # Arrange
+    from crossref_local._core.stats import read_recency
+
+    # Act
+    with serving(corpus):
+        recency = read_recency()
+    # Assert
+    assert recency == {"last_sync_date": CUTOFF, "complete_up_to": CUTOFF}
+
+
 def test_update_db_refuses_a_bulk_corpus(corpus):
     # Arrange — it writes no citation pairs, and would move the date past them.
     from crossref_local._core import ingest
