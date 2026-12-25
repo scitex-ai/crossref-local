@@ -19,8 +19,9 @@ that total can only fall while we read; the work then comes with the later day.
 
 CrossRef sometimes sends a page that is short, or empty, before the end of a
 listing (seen in 2 of the first 4 real days, 2026-12-25). So a listing ends at the
-announced number of works, not at the first short page. An empty page is asked for
-again. A listing that ends with works missing is read again and only the missing
+announced number of works, not at the first short page. A short or empty page is
+asked for again with the same cursor, which brings the missing works (2 of 2 short
+pages of a real listing, 2026-12-25). A listing that still ends with works missing is read again and only the missing
 works are added, since every reading may lose different ones; one that keeps
 breaking is cut in halves, down to ``SPLIT_MIN`` works.
 """
@@ -60,6 +61,9 @@ SPLIT_MIN = 2_000
 
 #: Empty pages in a row before a listing counts as broken.
 _EMPTY_PAGES = 3
+
+#: Times a page that came short before the end is asked for again.
+_SHORT_PAGES = 2
 
 #: Where cutting by creation date starts; DOIs were first registered around then.
 #: The first slice also takes everything older.
@@ -189,6 +193,26 @@ class _Day:
                 raise
             raise IncompleteFeedError(f"The cursor was lost ({exc}).") from None
 
+    def _short_page_again(
+        self, created: str, cursor: str, items: list, still: int
+    ) -> list:
+        """The works of a short page, with those it brings when asked again.
+
+        ``still`` works of the listing were missing before this page; a page that
+        has them all is the last one, and short by right.
+        """
+        works = {normalize_doi(i.get("DOI") or ""): i for i in items}
+        for _ in range(_SHORT_PAGES):
+            if not items or len(works) >= min(ROWS, still):
+                break
+            try:
+                again = self._page(created, cursor).get("items")
+            except IncompleteFeedError:  # the page is gone; go on with what came
+                break
+            for item in again if isinstance(again, list) else []:
+                works.setdefault(normalize_doi(item.get("DOI") or ""), item)
+        return list(works.values())
+
     def _read_listing(
         self, created: str, first: dict, temporary: Path, kept: set[str]
     ) -> None:
@@ -204,6 +228,10 @@ class _Day:
                 if not isinstance(items, list):
                     raise IncompleteFeedError("CrossRef answered without a list.")
                 before = len(dois)
+                if len(items) < ROWS:
+                    items = self._short_page_again(
+                        created, cursor, items, announced - before
+                    )
                 for item in items:
                     doi = normalize_doi(item.get("DOI") or "")
                     dois.add(doi)

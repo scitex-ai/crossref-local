@@ -91,7 +91,7 @@ class CrossrefServer:
         if cursor in (None, "*"):
             found, start = self._select(query["filter"]), 0
         elif cursor in self._cursors:
-            found, start = self._cursors.pop(cursor)
+            found, start = self._cursors[cursor]  # can be asked for again
         else:
             return 400, {}, b'{"status": "failed"}'
         message = {"total-results": len(found), "items": found[start : start + rows]}
