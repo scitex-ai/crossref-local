@@ -764,6 +764,67 @@ def test_a_bulk_corpus_answers_titles_from_its_index(corpus):
     assert dois == []
 
 
+@pytest.fixture(scope="module")
+def titled(new_database, tmp_path_factory):
+    """Six works that all match "protein data bank"; two have it as title."""
+    folder = tmp_path_factory.mktemp("titled")
+    titles = {
+        "10.1/a": "A protein data bank for teaching",
+        "10.1/b": "Growth of the protein data bank",
+        "10.1/c": "Protein Data Bank",
+        "10.1/d": "Protein data bank formats",
+        "10.1/e": "Protein data bank?",
+        "10.1/f": "The next protein data bank",
+    }
+    write_part(folder / "0.jsonl.gz", [work(d, title=t) for d, t in titles.items()])
+    dsn = new_database()
+    build(folder, dsn)
+    return dsn
+
+
+def _found(dsn, **options):
+    from crossref_local._core.fts import search
+
+    with serving(dsn):
+        results = search("protein data bank", **options)
+    return "".join(w.doi[-1] for w in results.works), results.total
+
+
+def test_works_with_exactly_the_searched_title_come_first(titled):
+    # Arrange
+    # Act
+    found = _found(titled)
+    # Assert
+    assert found == ("ceabdf", 6)
+
+
+@pytest.mark.parametrize(
+    "offset, page", [(0, "c"), (1, "e"), (2, "a"), (5, "f"), (6, "")]
+)
+def test_pages_of_one_show_every_work_once(titled, offset, page):
+    # Arrange
+    # Act
+    found = _found(titled, limit=1, offset=offset)
+    # Assert
+    assert found == (page, 6)
+
+
+def test_a_page_can_hold_exact_titles_and_others(titled):
+    # Arrange
+    # Act
+    found = _found(titled, limit=3, offset=1)
+    # Assert
+    assert found == ("eab", 6)
+
+
+def test_an_exact_title_outside_the_years_is_not_listed(titled):
+    # Arrange
+    # Act
+    found = _found(titled, year_to=1500)
+    # Assert
+    assert found == ("", 0)
+
+
 def test_the_coverage_is_readable_by_a_server(corpus):
     # Arrange
     from crossref_local._core.stats import read_coverage

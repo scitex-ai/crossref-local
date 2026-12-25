@@ -26,6 +26,7 @@ the documented behaviour rather than a departure from it.
 
 from __future__ import annotations
 
+import logging as _logging
 import re as _re
 import time as _time
 from typing import List, Optional, TYPE_CHECKING
@@ -57,6 +58,12 @@ _OPERATORS = {"AND", "OR", "NOT", "NEAR"}
 #: but an explicit key means two callers asking the same question get the
 #: same page, rather than whatever order the index happened to produce.
 _ORDER_FIELD = "doi"
+
+#: Works with exactly the searched title come before the DOI order, up to this
+#: many. Thousands of works can share one title ("Editorial").
+_TITLES_FIRST = 100
+
+_logger = _logging.getLogger(__name__)
 
 
 def _tokenize(query: str) -> "list[tuple[str, str]]":
@@ -169,6 +176,48 @@ def matches(query: str, store: "Optional[Store]" = None) -> "List[Row]":
     return store.search(built)
 
 
+def _same_title(store: "Store", query: str, years: dict) -> "List[Row]":
+    """The matches whose whole title is ``query``, ordered by DOI.
+
+    Empty where the corpus has no title index: looking the title up would then
+    cost a second text search for every search.
+    """
+    import psycopg
+    from scitex_dev.store import is_in
+
+    from .titles import _dois_from_index, _key
+
+    if not _key(query):
+        return []
+    try:
+        dois = _dois_from_index(query, _TITLES_FIRST)
+    except psycopg.Error as exc:
+        # The order is a help, the results are the answer: do not lose them.
+        _logger.warning("Exact titles are not listed first: %s", exc)
+        return []
+    if not dois:
+        return []
+    # Asked again as part of the search, so that the year bounds hold and
+    # nothing is listed that the total does not count.
+    return store.search(_query_for(query, **years).where(is_in("doi", dois)))
+
+
+def _page(
+    store: "Store", query: str, limit: int, offset: int, years: dict
+) -> "List[Row]":
+    """One page of the matches: exact titles first, then the others by DOI."""
+    from scitex_dev.store import ne
+
+    first = _same_title(store, query, years)
+    rows = first[offset : offset + limit]
+    if len(rows) == limit:
+        return rows
+    rest = _query_for(
+        query, limit=limit - len(rows), offset=max(0, offset - len(first)), **years
+    )
+    return rows + store.search(rest.where(*(ne("doi", r.values["doi"]) for r in first)))
+
+
 def search(
     query: str,
     limit: int = 10,
@@ -178,7 +227,9 @@ def search(
     year_to: Optional[int] = None,
 ) -> SearchResult:
     """
-    Full-text search across works.
+    Full-text search across works, ordered by DOI.
+
+    In a bulk-loaded corpus, works whose whole title is the query come first.
 
     Args:
         query: Search query (supports ``AND``, ``OR``, ``NOT``, "phrases")
@@ -201,17 +252,17 @@ def search(
 
     store = store if store is not None else works_store()
     years = {"year_from": year_from, "year_to": year_to}
-    paged = _query_for(query, limit=limit, offset=offset, **years)
+    whole = _query_for(query, **years)
 
-    if paged is None:
+    if whole is None:
         total = 0
         rows: "List[Row]" = []
     else:
         # Two statements rather than one: the total is the size of the whole
         # match, not of the page, and asking the database for it is cheaper
         # than fetching every row to measure it.
-        total = store.count(_query_for(query, **years))
-        rows = store.search(paged)
+        total = store.count(whole)
+        rows = _page(store, query, limit, offset, years)
 
     works = [
         Work.from_metadata(
