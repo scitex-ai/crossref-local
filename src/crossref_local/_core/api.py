@@ -347,6 +347,9 @@ def info() -> dict:
                 result["counts_computed_at"] = info_data.get(
                     "counts_computed_at"
                 )
+                # None from an older server too: not known.
+                result["last_sync_date"] = info_data.get("last_sync_date")
+                result["complete_up_to"] = info_data.get("complete_up_to")
         except Exception:
             result["works"] = 0
             result["fts_indexed"] = 0
@@ -365,6 +368,7 @@ def info() -> dict:
         "status": "ok",
         "store": Config.describe_store(),
         **counts,
+        **stats.read_recency(),
     }
 
 # EOF

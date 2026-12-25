@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Search and count take `year_from` / `year_to`, both included: Python, async,
   HTTP (`/works`), MCP, and `--year-from` / `--year-to` on the command line. A
   work without a year is left out when a bound is given.
+- `info()` and `/info` say how recent the corpus is: `last_sync_date`, and
+  `complete_up_to` for a corpus filled by a bulk load (otherwise null: not
+  known).
 - `crossref_local._core.stats.read_coverage()` — source, cut-off date, parts and
   records of a bulk-loaded corpus.
 
