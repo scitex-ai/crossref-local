@@ -37,10 +37,13 @@ _numbers = itertools.count()
 def new_database(server):
     """A function that creates an empty database and returns its DSN."""
 
-    def create():
+    def create(locale="C.UTF-8"):
         name = f"corpus_{next(_numbers)}"
         with contextlib.closing(connect(server)) as conn:
-            conn.execute(f"CREATE DATABASE {name} TEMPLATE template0")
+            conn.execute(
+                f"CREATE DATABASE {name} TEMPLATE template0 ENCODING 'UTF8' "
+                f"LOCALE_PROVIDER libc LOCALE '{locale}'"
+            )
         return server.replace("/postgres?", f"/{name}?")
 
     yield create

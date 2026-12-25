@@ -218,6 +218,21 @@ def test_two_readings_that_lose_different_works_make_a_whole_day(tmp_path):
     )
 
 
+def test_works_that_left_the_day_do_not_hide_a_missing_one(tmp_path):
+    # Arrange — both of the first readings lose the same work, and another work
+    # moves to a later day in between (at request 5, after the last page).
+    def lose(message):
+        lost = "10.1/2026-03-01.1500"
+        message["items"] = [i for i in message["items"] if i["DOI"] != lost]
+
+    faults = {3: lose, 5: lambda _: server.works.pop(7), 8: lose, 9: lose}
+    with CrossrefServer(works(2_300, DAYS[:1]), faults) as server:
+        # Act
+        run(server, tmp_path, until=DAYS[0])
+    # Assert
+    assert dois(tmp_path / "2026-03-01.jsonl.gz") == expected(server, DAYS[0])
+
+
 def test_the_number_of_tries_is_bounded(tmp_path):
     # Arrange
     faults = dict.fromkeys(range(1, 99), (503, {}, b""))
@@ -263,13 +278,25 @@ def test_the_pause_lies_between_requests(tmp_path):
     assert time.monotonic() - start >= 0.5
 
 
-def test_a_day_without_changes_gets_an_empty_file(tmp_path):
+def test_a_day_announced_without_works_is_refused(tmp_path):
     # Arrange
     with CrossrefServer([]) as server:
         # Act
-        run(server, tmp_path)
+        # Assert
+        with pytest.raises(IncompleteFeedError, match="no works at all"):
+            run(server, tmp_path)
+
+
+def test_a_day_announced_without_works_leaves_no_file(tmp_path):
+    # Arrange
+    with CrossrefServer([]) as server:
+        # Act
+        try:
+            run(server, tmp_path)
+        except IncompleteFeedError:
+            pass
     # Assert
-    assert dois(tmp_path / "2026-03-01.jsonl.gz") == []
+    assert names(tmp_path) == []
 
 
 def test_no_contact_address_is_sent_by_default(tmp_path):

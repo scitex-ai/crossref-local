@@ -118,7 +118,7 @@ def open_target(dsn: str) -> Any:
         raise BuildRefusedError(
             f"Cannot connect to {describe(dsn)}: {str(exc).strip()}\n"
             "The database must exist. Create it with: createdb --template=template0 "
-            "--encoding=UTF8 --locale=C NAME"
+            "--encoding=UTF8 --locale=C.UTF-8 NAME"
         ) from None
     try:
         _check_database(conn, dsn)
@@ -144,6 +144,18 @@ def _check_database(conn: Any, dsn: str) -> None:
     if encoding != "UTF8":
         raise BuildRefusedError(
             f"{describe(dsn)} stores text as {encoding}; the corpus needs UTF8."
+        )
+    # The text index splits words by the locale of the database, which cannot be
+    # changed later. In a C locale every character beyond ASCII is a letter.
+    whole = conn.execute(
+        "SELECT to_tsvector('english', %s) = to_tsvector('english', %s)",
+        ("cells\u2014which \u00c9TUDE \u201cquantum", "cells which \u00e9tude quantum"),
+    ).fetchone()[0]
+    if not whole:
+        raise BuildRefusedError(
+            f"The locale of {describe(dsn)} takes dashes and quotation marks for "
+            "letters, so many words could not be found. Create the database with "
+            "--locale=C.UTF-8 instead of C."
         )
     if tables_exist(conn, [META]):
         return

@@ -132,7 +132,7 @@ def db_group() -> None:
 
     \b
     Example (the yearly file, then the months since):
-      $ createdb --template=template0 --encoding=UTF8 --locale=C crossref_2026
+      $ createdb --template=template0 --encoding=UTF8 --locale=C.UTF-8 crossref_2026
       $ crossref-local db build /data/crossref-2026 --cutoff 2026-03-01 \\
           --dsn postgresql://loader@db-host:5433/crossref_2026 \\
           --min-free-gb 800 --yes

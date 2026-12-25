@@ -117,6 +117,16 @@ def test_a_database_with_other_tables_is_refused(new_database, tmp_path):
         build(tmp_path, dsn)
 
 
+def test_a_database_that_takes_dashes_for_letters_is_refused(new_database, tmp_path):
+    # Arrange
+    dsn = new_database(locale="C")
+    write_part(tmp_path / "0.jsonl.gz", [work("10.1/a")])
+    # Act
+    # Assert
+    with pytest.raises(BuildRefusedError, match="C.UTF-8 instead of C"):
+        build(tmp_path, dsn)
+
+
 def test_a_second_loader_is_refused_while_one_runs(new_database, tmp_path):
     # Arrange
     dsn = new_database()

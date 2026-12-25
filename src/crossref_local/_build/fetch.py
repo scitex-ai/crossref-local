@@ -156,9 +156,18 @@ class _Day:
         temporary = path.with_name(path.name + ".tmp")
         temporary.unlink(missing_ok=True)  # left by a run that was stopped
         kept: set[str] = set()
+        before: int | None = None
         for attempt in range(1, _LISTING_TRIES + 1):
             try:
-                self._read_listing(created, temporary, kept)
+                first = self._page(created, "*")
+                announced = self._announced(first)
+                if before not in (None, announced):
+                    # Works were changed again and left for a later day. Those
+                    # read before would hide as many that are really missing.
+                    kept.clear()
+                    temporary.unlink(missing_ok=True)
+                before = announced
+                self._read_listing(created, first, temporary, kept)
                 _publish(temporary, path)
                 return
             except IncompleteFeedError as exc:
@@ -169,25 +178,31 @@ class _Day:
                     ) from None
                 self.api.say(f"{self.day}: {exc} Starting this listing again.")
 
-    def _read_listing(self, created: str, temporary: Path, kept: set[str]) -> None:
+    def _page(self, created: str, cursor: str) -> dict:
+        try:
+            return self.api.message(
+                filter=self.filter + created, rows=ROWS, cursor=cursor
+            )
+        except CrossrefApiError as exc:
+            # A lost cursor is refused like a bad request.
+            if cursor == "*" or exc.status is None or exc.status >= 429:
+                raise
+            raise IncompleteFeedError(f"The cursor was lost ({exc}).") from None
+
+    def _read_listing(
+        self, created: str, first: dict, temporary: Path, kept: set[str]
+    ) -> None:
         """Add the listing's works to ``temporary``, except those in ``kept``."""
-        cursor, announced, dois, empty = "*", None, set(), 0
+        announced = self._announced(first)
+        message: dict | None = first
+        cursor, dois, empty = "*", set(), 0
         with gzip.open(temporary, "ab", compresslevel=6) as out:
             while True:
-                try:
-                    message = self.api.message(
-                        filter=self.filter + created, rows=ROWS, cursor=cursor
-                    )
-                except CrossrefApiError as exc:
-                    # A lost cursor is refused like a bad request.
-                    if cursor == "*" or exc.status is None or exc.status >= 429:
-                        raise
-                    raise IncompleteFeedError(f"The cursor was lost ({exc}).") from None
+                if message is None:
+                    message = self._page(created, cursor)
                 items = message.get("items")
                 if not isinstance(items, list):
                     raise IncompleteFeedError("CrossRef answered without a list.")
-                if announced is None:
-                    announced = self._announced(message)
                 before = len(dois)
                 for item in items:
                     doi = normalize_doi(item.get("DOI") or "")
@@ -202,6 +217,7 @@ class _Day:
                     if empty == _EMPTY_PAGES:
                         break
                     cursor = message.get("next-cursor") or cursor
+                    message = None
                     continue
                 empty = 0
                 if len(dois) == before:
@@ -209,6 +225,7 @@ class _Day:
                 cursor = message.get("next-cursor")
                 if not cursor:
                     raise IncompleteFeedError("CrossRef sent no cursor to go on with.")
+                message = None
         if len(kept) < announced:
             raise IncompleteFeedError(
                 f"CrossRef announced {announced:,} works but sent {len(dois):,}"
@@ -240,6 +257,14 @@ class _Day:
                     f"{self.day}: the slices hold {len(dois):,} works, the day has "
                     f"{total:,}. The slices were deleted; run again."
                 )
+        if not lines:
+            # Real days hold a hundred thousand works; an empty one would be merged
+            # as complete, and nobody would look at it again.
+            temporary.unlink()
+            shutil.rmtree(self.partial)
+            raise IncompleteFeedError(
+                f"{self.day}: CrossRef announced no works at all. Run again."
+            )
         _publish(temporary, target)
         shutil.rmtree(self.partial)
         return lines

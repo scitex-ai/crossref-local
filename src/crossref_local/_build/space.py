@@ -77,7 +77,10 @@ class SpaceGuard:
                 free = self.free()
                 if free < self.limit:
                     low.append(free)
-                    conn.cancel_safe()
+                    try:
+                        conn.cancel_safe()
+                    except psycopg.Error:
+                        continue  # ask again; one lost request must not end the watch
 
         thread = threading.Thread(target=look, daemon=True)
         thread.start()

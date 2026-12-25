@@ -142,7 +142,8 @@ public data file, a folder of `*.jsonl.gz` parts, loaded into a **new**
 PostgreSQL 16+ database:
 
 ```bash
-createdb --template=template0 --encoding=UTF8 --locale=C crossref_2026
+# Not --locale=C: that server would take dashes and curly quotes for letters.
+createdb --template=template0 --encoding=UTF8 --locale=C.UTF-8 crossref_2026
 
 crossref-local db build /data/crossref-2026 --cutoff 2026-03-01 \
     --dsn postgresql://loader@db-host:5433/crossref_2026 \
