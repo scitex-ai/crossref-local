@@ -79,6 +79,7 @@ _STORE_OPTIONAL_TEST_MODULES = frozenset(
         "test_skills_quality",
         # `py_compile` smoke over examples/*.py — never executes them.
         "test_01_quickstart",
+        "test_01_generate_visualization",
         "test_05_abstract_coverage",
         "test_compose_readme",
         # -- store-touching but SELF-PROVISIONING ----------------------
