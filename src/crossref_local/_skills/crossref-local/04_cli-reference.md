@@ -78,6 +78,8 @@ Two console entries are shipped: `crossref-local` (main) and
 ```
 -n, --number INTEGER         Number of results (default 10)
 -o, --offset INTEGER         Skip first N results
+--year-from INTEGER          Only works of this year or later
+--year-to INTEGER            Only works of this year or earlier
 -a, --abstracts              Show abstracts
 -A, --authors                Show authors
 -if, --impact-factor         Show journal impact factor

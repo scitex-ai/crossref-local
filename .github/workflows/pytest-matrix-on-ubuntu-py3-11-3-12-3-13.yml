@@ -1,17 +1,5 @@
 name: tests
 
-# PILOT: org-level reusable-workflow caller (scitex-ai/.github, 2026-07-10).
-# Replaces the formerly-inlined `test` job with a thin `uses:` call into
-# scitex-ai/.github's pytest-matrix reusable workflow — same purpose
-# (pytest matrix across 3.11/3.12/3.13), now centrally maintained.
-#
-# NOTE (real infra change, not just dedup): the reusable workflow runs on
-# the self-hosted spartan-cpu runner with `uv`-based installs; this repo's
-# prior job ran on `ubuntu-latest` with `pip`. Converting adopts the
-# org-canonical runner/install path as part of fixing fleet CI drift —
-# flagged here and in the PR description for reviewer awareness.
-# Triggers preserved verbatim from the prior local file.
-
 on:
   push:
     branches: [main, develop]
@@ -25,4 +13,7 @@ jobs:
   pytest-matrix:
     # New required-status-check context: "pytest-matrix / pytest-matrix-on-ubuntu-py<X.YY>"
     uses: scitex-ai/.github/.github/workflows/pytest-matrix.yml@main
+    with:
+      runs_on: ${{ vars.CI_CHECKS_RUNS_ON || '["ubuntu-24.04"]' }}
+      postgres: true
     secrets: inherit

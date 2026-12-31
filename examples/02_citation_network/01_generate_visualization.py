@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Timestamp: "2026-01-11 (ywatanabe)"
-# File: /home/ywatanabe/proj/crossref_local/examples/citation_network/generate_visualization.py
 
 """Generate citation network visualization for README.
 
@@ -73,10 +71,10 @@ def generate_network_plot(network, doi, output_path):
 
 @stx.session
 def main(
-    doi="10.1038/nature12373",
-    depth=1,
-    max_citing=8,
-    max_cited=6,
+    doi: str = "10.1038/nature12373",
+    depth: int = 1,
+    max_citing: int = 8,
+    max_cited: int = 6,
     logger=stx.INJECTED,
 ):
     """Generate citation network visualization for README."""

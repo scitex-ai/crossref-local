@@ -4,11 +4,12 @@ import json
 import sys
 
 import click
+import scitex_logging as slogging
+from rich.panel import Panel
+from rich.table import Table
 
-# NOTE: Rich (Console/Table/Panel) was deliberately removed from this module
-# (PS-220): package source must emit through click/scitex-logging, not raw
-# print or Rich Console.print. The display below is plain text via
-# click.echo — same content, no colors.
+from ._output import render_rich
+
 
 
 @click.command(
@@ -96,39 +97,62 @@ def check_cmd(
 
     if save_path:
         result.save(save_path, save_format)
-        click.echo(f"\nResults saved to: {save_path}")
+        slogging.getConsole(__name__).success(f"Results saved to: {save_path}")
 
 
 def _display_rich(result):
-    """Display results as plain text (see module note on Rich removal)."""
+    """Display results using Rich formatting."""
     # Summary
     pct_found = result.found / max(result.total, 1) * 100
 
-    click.echo("Citation Check")
-    click.echo(f"  Total:       {result.total} citations")
-    click.echo(f"  Found:       {result.found} ({pct_found:.1f}%)")
-    click.echo(f"  Missing:     {result.missing}")
+    summary = Table.grid(padding=(0, 2))
+    summary.add_row("Total:", f"{result.total} citations")
+    summary.add_row("Found:", f"[green]{result.found}[/green] ({pct_found:.1f}%)")
+    summary.add_row("Missing:", f"[red]{result.missing}[/red]")
     if result.with_issues:
-        click.echo(f"  With issues: {result.with_issues}")
-    click.echo(f"  Time:        {result.elapsed_ms:.1f}ms")
+        summary.add_row("With issues:", f"[yellow]{result.with_issues}[/yellow]")
+    summary.add_row("Time:", f"{result.elapsed_ms:.1f}ms")
+    render_rich(
+        Panel(summary, title="Citation Check", border_style="blue"), __name__
+    )
 
     # Missing
     missing = [e for e in result.entries if not e.found]
     if missing:
-        click.echo(f"\nMissing ({len(missing)}):")
+        table = Table(
+            title=f"Missing ({len(missing)})", show_header=True, border_style="red"
+        )
+        table.add_column("DOI / Identifier", style="red")
+        table.add_column("Key")
+        table.add_column("Issues")
         for e in missing:
-            click.echo(f"  - {e.identifier[:60]} [{e.source_key or ''}]")
-            for issue in e.issues:
-                click.echo(f"      {issue}")
+            table.add_row(
+                e.identifier[:60],
+                e.source_key or "",
+                "\n".join(e.issues),
+            )
+        render_rich(table, __name__)
 
     # Issues
     with_issues = [e for e in result.entries if e.found and e.issues]
     if with_issues:
-        click.echo(f"\nIssues ({len(with_issues)}):")
+        table = Table(
+            title=f"Issues ({len(with_issues)})",
+            show_header=True,
+            border_style="yellow",
+        )
+        table.add_column("DOI")
+        table.add_column("Key")
+        table.add_column("Issues", style="yellow")
         for e in with_issues:
-            click.echo(f"  - {e.identifier[:50]} [{e.source_key or ''}]")
-            for issue in e.issues:
-                click.echo(f"      {issue}")
+            table.add_row(
+                e.identifier[:50],
+                e.source_key or "",
+                "\n".join(e.issues),
+            )
+        render_rich(table, __name__)
 
     if not missing and not with_issues:
-        click.echo("All citations found with complete metadata.")
+        render_rich(
+            "All citations found with complete metadata.", __name__, level="success"
+        )

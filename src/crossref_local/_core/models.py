@@ -66,7 +66,7 @@ class Work:
         """
         # Extract authors
         authors = []
-        for author in metadata.get("author", []):
+        for author in metadata.get("author") or []:
             given = author.get("given", "")
             family = author.get("family", "")
             if given and family:
@@ -78,23 +78,23 @@ class Work:
 
         # Extract year from published date
         year = None
-        published = metadata.get("published", {})
-        date_parts = published.get("date-parts", [[]])
+        published = metadata.get("published") or {}
+        date_parts = published.get("date-parts") or [[]]
         if date_parts and date_parts[0]:
             year = date_parts[0][0]
 
         # Extract references
         references = []
-        for ref in metadata.get("reference", []):
+        for ref in metadata.get("reference") or []:
             if ref.get("DOI"):
                 references.append(ref["DOI"])
 
         # Container title (journal name)
-        container_titles = metadata.get("container-title", [])
+        container_titles = metadata.get("container-title") or []
         journal = container_titles[0] if container_titles else None
 
         # ISSN
-        issns = metadata.get("ISSN", [])
+        issns = metadata.get("ISSN") or []
         issn = issns[0] if issns else None
 
         return cls(

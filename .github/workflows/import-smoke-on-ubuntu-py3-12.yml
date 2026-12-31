@@ -1,14 +1,5 @@
 name: import-smoke
 
-# Org-level reusable-workflow caller (scitex-ai/.github, 2026-07-10).
-# Triggers preserved verbatim from the prior local file. Job body (plain
-# `pip install -e .` + import) replaced by the org-level reusable workflow,
-# which does the same check via `uv`.
-#
-# Catches "wheel installs but `import crossref_local` blows up at runtime"
-# — separate from the full pytest suite so a broken entry-point fails
-# fast without paying for the matrix.
-
 on:
   push:
     branches: [main, develop]
@@ -20,5 +11,8 @@ on:
 
 jobs:
   import-smoke:
+    # New required-status-check context: "import-smoke / import-smoke-on-ubuntu-py3-12"
     uses: scitex-ai/.github/.github/workflows/import-smoke.yml@main
+    with:
+      runs_on: ${{ vars.CI_CHECKS_RUNS_ON || '["ubuntu-24.04"]' }}
     secrets: inherit

@@ -3,8 +3,10 @@
 from typing import Optional, List
 try:
     from pydantic import BaseModel
-except ImportError:  # pydantic absent — imported only under SERVER_AVAILABLE
-    BaseModel = object  # type: ignore[assignment]
+except ImportError as _exc:  # optional capability
+    raise ImportError(
+        "This feature needs the optional extra: pip install 'crossref-local[api]'"
+    ) from _exc
 
 from .. import __version__
 
@@ -27,6 +29,14 @@ class WorkResponse(BaseModel):
     impact_factor_source: Optional[str] = None
 
 
+class TitleResponse(BaseModel):
+    """Works that share one exact title."""
+
+    title: str
+    returned: int
+    results: List[WorkResponse]
+
+
 class LimitInfoResponse(BaseModel):
     """Information about result limiting."""
 
@@ -47,10 +57,25 @@ class SearchResponse(BaseModel):
     elapsed_ms: float
     results: List[WorkResponse]
     limit_info: Optional[LimitInfoResponse] = None
+    #: The year bounds this answer was filtered by. A client that asked for a
+    #: bound and does not find it here is talking to a server too old to
+    #: know the parameter, which would have ignored it without a word.
+    year_from: Optional[int] = None
+    year_to: Optional[int] = None
 
 
 class InfoResponse(BaseModel):
-    """Database info response."""
+    """Corpus info response.
+
+    ``counts_source`` labels how the counts were produced: ``"exact"``
+    (from the ``crossref_corpus_stats`` cache) or ``"unavailable"`` (the
+    cache has not been written; the read path never counts). Older servers
+    also answered ``"estimated"``, which no longer has a producer.
+
+    ``store`` replaces the former ``database_path``: it is a
+    credential-free description of the store this host reads, never a
+    connection string.
+    """
 
     name: str = "CrossRef Local API"
     version: str = __version__
@@ -59,7 +84,13 @@ class InfoResponse(BaseModel):
     total_papers: int
     fts_indexed: int
     citations: Optional[int] = 0
-    database_path: str
+    counts_source: str = "unavailable"
+    counts_computed_at: Optional[str] = None
+    #: Changes were last taken from CrossRef up to this date (YYYY-MM-DD).
+    last_sync_date: Optional[str] = None
+    #: Every work up to this date is in; None when that is not known.
+    complete_up_to: Optional[str] = None
+    store: str
 
 
 class BatchRequest(BaseModel):

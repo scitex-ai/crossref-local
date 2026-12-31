@@ -4,13 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "crossref-local"
-version = "0.7.6"
+version = "0.9.2"
 description = "Local CrossRef database with 167M+ works and full-text search"
 readme = "README.md"
 license = "AGPL-3.0-only"
 requires-python = ">=3.10"
 authors = [
-    { name = "Yusuke Watanabe", email = "ywatanabe@scitex.ai" }
+    { name = "SciTeX" }
 ]
 keywords = [
     "crossref",
@@ -19,7 +19,6 @@ keywords = [
     "doi",
     "academic",
     "full-text-search",
-    "fts5",
     "impact-factor",
     "scitex",
 ]
@@ -36,9 +35,24 @@ classifiers = [
 dependencies = [
     "click>=8.0",
     "rich>=13.0",
-    "scitex-config>=0.3.0",
-    "scitex-dev>=0.11.5",
-    "scitex-logging>=0.1.0",
+    # crossref_local no longer imports scitex_config, but scitex-dev does.
+    # Before 0.4.0 that import copied ~/.env into os.environ, and before 0.4.2
+    # it still read SCITEX_DIR from .env, so keep the floor where none is read.
+    "scitex-config>=0.4.2",
+    # HARD dependency, not an extra. The corpus lives in the fleet's shared
+    # store and `scitex_dev.store` is the only way this package reads or
+    # writes anything — there is no second storage path to fall back to, so
+    # an optional pin would describe a configuration that cannot run.
+    #
+    # >=0.57.0 specifically: that is the release which removed the
+    # file-backed backend, leaving one storage engine, and which added
+    # `scitex_dev.store.testing` (the ephemeral schema/cluster helpers this
+    # package's tests need in order to test any store-touching path at all).
+    "scitex-dev>=0.57.0",
+    # The bulk loader (_build) uses COPY, which the store does not offer, so it
+    # imports the driver itself. >=3.2 for Connection.cancel_safe().
+    "psycopg[binary]>=3.2",
+    "scitex-logging>=0.2.2",
 ]
 
 [project.optional-dependencies]
@@ -47,8 +61,10 @@ dev = [
     "fastmcp>=2.0.0",
     "matplotlib>=3.7",
     "networkx>=3.0",
+    "pydantic>=2.0",
     "pytest-asyncio>=0.21",
-    "pytest-cov>=4.0",
+    "coverage[toml]>=7.13.0",  # patch = ["subprocess"] below
+    "pytest-cov>=7.0.0",
     "pytest>=7.0",
     "pyvis>=0.3",
     "uvicorn>=0.20",
@@ -63,6 +79,7 @@ mcp = [
 ]
 api = [
     "fastapi>=0.100",
+    "pydantic>=2.0",
     "uvicorn>=0.20",
 ]
 docs = [
@@ -92,18 +109,20 @@ Documentation = "https://crossref-local.readthedocs.io"
 Repository = "https://github.com/ywatanabe1989/crossref-local"
 Issues = "https://github.com/ywatanabe1989/crossref-local/issues"
 
+[tool.hatch.build]
+exclude = [
+    "/.dev",
+    "/.worktrees",
+    "/GITIGNORED",
+    "/src/crossref_local/_sphinx_html/.doctrees",
+    "**/*.woff*",
+    "**/*.ttf",
+    "**/*.eot",
+    "**/*.otf",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/crossref_local"]
-
-[tool.scitex_dev.audit]
-# contributor-assistant/github-action reads its PAT from the env var
-# PERSONAL_ACCESS_TOKEN; the repo secret of the same name (set 2026-03-11)
-# is the CLA-gate token. It is the per-action CLA convention (sibling of
-# the central-list CLA_PERSONAL_ACCESS_TOKEN exception), so it is exempt
-# from the CROSSREF_LOCAL_ per-package prefix (PS-168).
-ps168_secret_exceptions = [
-    "PERSONAL_ACCESS_TOKEN",
-]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -114,6 +133,7 @@ asyncio_mode = "auto"
 parallel = true
 source = ["crossref_local"]
 concurrency = ["multiprocessing", "thread"]
+patch = ["subprocess"]
 
 [tool.coverage.paths]
 source = ["src/crossref_local", "*/site-packages/crossref_local"]

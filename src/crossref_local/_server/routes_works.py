@@ -1,79 +1,85 @@
 """Work search and retrieval endpoints."""
 
 import time
-from typing import Optional, Dict
+from typing import Optional
 
 try:
-    from fastapi import APIRouter, HTTPException, Query
-except ImportError:  # fastapi absent — imported only under SERVER_AVAILABLE
-    APIRouter = None  # type: ignore[assignment]
-    HTTPException = None  # type: ignore[assignment]
-    Query = None  # type: ignore[assignment]
+    from fastapi import APIRouter, Query, HTTPException
+except ImportError as _exc:  # optional capability
+    raise ImportError(
+        "This feature needs the optional extra: pip install 'crossref-local[api]'"
+    ) from _exc
 
-from .._core import fts
-from .._core.db import get_db
+from .._core import fts, titles
 from .._core.models import Work
+from .._core.store import works_store
+from .._impact_factor import impact_factor_for_issn
 from .models import (
     BatchRequest,
     BatchResponse,
     SearchResponse,
+    TitleResponse,
     WorkResponse,
 )
 
 router = APIRouter(tags=["works"])
 
-# IF cache for performance
-_if_cache: Dict[str, Optional[float]] = {}
 
+def _metadata_of(row) -> Optional[dict]:
+    """The parsed ``metadata`` of a work row, or None for a miss.
 
-def _get_impact_factor(db, issn: str) -> Optional[float]:
-    """Get impact factor from journals_openalex table."""
-    if not issn:
+    ``metadata`` is a declared JSON field, so the primitive hands back a
+    ``dict``; nothing is decompressed or re-parsed here.
+    """
+    if row is None:
         return None
-    if issn in _if_cache:
-        return _if_cache[issn]
-    try:
-        row = db.fetchone(
-            "SELECT two_year_mean_citedness FROM journals_openalex WHERE issns LIKE ?",
-            (f"%{issn}%",),
-        )
-        _if_cache[issn] = row["two_year_mean_citedness"] if row else None
-    except Exception:
-        _if_cache[issn] = None
-    return _if_cache[issn]
+    return row.values.get("metadata") or None
+
+
+def _get_impact_factor(issn: str) -> Optional[float]:
+    """The journal's OpenAlex IF proxy for one ISSN.
+
+    The per-ISSN cache this module used to keep lives in
+    :mod:`crossref_local._impact_factor.journal_lookup` now, as a single
+    ISSN -> proxy index: the store has no filtered read, so one lookup per
+    ISSN would be one full scan per ISSN.
+    """
+    return impact_factor_for_issn(issn)
 
 
 @router.get("/works", response_model=SearchResponse)
 def search_works(
-    q: str = Query(..., description="Search query (FTS5 syntax supported)"),
+    q: str = Query(..., description='Search query (AND / OR / NOT / "phrases")'),
     limit: int = Query(10, ge=1, description="Max results"),
     offset: int = Query(0, ge=0, description="Skip first N results"),
     with_if: bool = Query(False, description="Include impact factor (OpenAlex)"),
+    year_from: Optional[int] = Query(None, description="First publication year"),
+    year_to: Optional[int] = Query(None, description="Last publication year"),
 ):
     """
     Full-text search across works.
 
-    Uses FTS5 index for fast searching across titles, abstracts, and authors.
-    Supports FTS5 query syntax like AND, OR, NOT, "exact phrases".
+    Searches titles, abstracts, authors and container titles. Supports
+    AND, OR, NOT and "exact phrases".
 
     Examples:
         /works?q=machine learning
         /works?q="neural network" AND hippocampus
         /works?q=CRISPR&limit=20&with_if=true
+        /works?q=CRISPR&year_from=2020&year_to=2024
     """
     start = time.perf_counter()
 
     try:
-        results = fts.search(q, limit=limit, offset=offset)
+        results = fts.search(
+            q, limit=limit, offset=offset, year_from=year_from, year_to=year_to
+        )
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Search error: {e}")
 
-    # Get IF if requested
-    db = get_db() if with_if else None
-
     work_responses = []
     for w in results.works:
-        if_val = _get_impact_factor(db, w.issn) if db and w.issn else None
+        if_val = _get_impact_factor(w.issn) if with_if and w.issn else None
         work_responses.append(
             WorkResponse(
                 doi=w.doi,
@@ -115,7 +121,40 @@ def search_works(
         elapsed_ms=round(elapsed_ms, 2),
         results=work_responses,
         limit_info=limit_info,
+        year_from=year_from,
+        year_to=year_to,
     )
+
+
+@router.get("/titles", response_model=TitleResponse)
+def find_by_title(
+    title: str = Query(..., description="The whole title"),
+    limit: int = Query(10, ge=1, le=100, description="Max results"),
+):
+    """
+    Works whose whole title is this one, without case and punctuation.
+
+    Examples:
+        /titles?title=The Protein Data Bank
+    """
+    found = titles.find_by_title(title, limit)
+    results = [
+        WorkResponse(
+            doi=w.doi,
+            title=w.title,
+            authors=w.authors,
+            year=w.year,
+            journal=w.journal,
+            issn=w.issn,
+            volume=w.volume,
+            issue=w.issue,
+            page=w.page,
+            abstract=w.abstract,
+            citation_count=w.citation_count,
+        )
+        for w in found
+    ]
+    return TitleResponse(title=title, returned=len(results), results=results)
 
 
 @router.get("/works/{doi:path}", response_model=Optional[WorkResponse])
@@ -127,8 +166,7 @@ def get_work(doi: str):
         /works/10.1038/nature12373
         /works/10.1016/j.cell.2020.01.001
     """
-    db = get_db()
-    metadata = db.get_metadata(doi)
+    metadata = _metadata_of(works_store().get({"doi": doi}))
 
     if metadata is None:
         raise HTTPException(status_code=404, detail=f"DOI not found: {doi}")
@@ -157,11 +195,11 @@ def get_works_batch(request: BatchRequest):
 
     Request body: {"dois": ["10.1038/...", "10.1016/..."]}
     """
-    db = get_db()
+    store = works_store()
     results = []
 
     for doi in request.dois:
-        metadata = db.get_metadata(doi)
+        metadata = _metadata_of(store.get({"doi": doi}))
         if metadata:
             work = Work.from_metadata(doi, metadata)
             results.append(

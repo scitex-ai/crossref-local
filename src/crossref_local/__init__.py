@@ -20,10 +20,9 @@ Async usage:
 Configuration
 -------------
 
-DB mode (direct database access):
-    >>> from crossref_local import configure
-    >>> configure("/path/to/crossref.db")
-    Or set CROSSREF_LOCAL_DB environment variable.
+DB mode (direct access to this host's shared store):
+    Nothing to configure. The store is resolved by
+    ``scitex_dev.store.host_store()``, which honours SCITEX_STORE_DSN.
 
 HTTP mode (API access via HTTP):
     >>> from crossref_local import configure_http
@@ -45,7 +44,6 @@ Functions:
     exists(doi) -> bool
     enrich(results) -> SearchResult
     enrich_dois(dois) -> list[Work]
-    configure(db_path) -> None
     configure_remote(api_url) -> None
     get_mode() -> str
     info() -> dict
@@ -65,29 +63,6 @@ Modules:
 """
 
 from __future__ import annotations
-
-# ============================================================================
-# .env-respect: walk up from CWD to $HOME, loading every .env we find.
-# Runs as the very first thing on import so downstream config readers
-# (env vars consumed in _core.config etc.) see project-local overrides.
-# ============================================================================
-try:
-    from pathlib import Path as _Path
-
-    # scitex-config exposes both ``PriorityConfig`` (the class) and
-    # ``load_dotenv`` (the parent-walking helper that landed on develop
-    # at eb9507e1 with ``walk_up`` + ``stop_at`` kwargs). Use the helper
-    # as a classmethod when available, fall back to the module-level
-    # function otherwise — same call signature either way.
-    from scitex_config import PriorityConfig as _PC
-
-    _loader = getattr(_PC, "load_dotenv", None)
-    if _loader is None:
-        from scitex_config import load_dotenv as _loader  # type: ignore[no-redef]
-    _loader(walk_up=True, stop_at=str(_Path.home()))
-    del _PC, _Path, _loader
-except Exception:
-    pass
 
 # ============================================================================
 # Runtime-state migration: move legacy ~/.scitex/crossref-local/<sub>/ entries
@@ -117,16 +92,17 @@ from ._core import (
     # Functions
     search,
     count,
+    find_by_title,
     get,
     get_many,
     exists,
     enrich,
     enrich_dois,
-    configure,
     configure_http,
     configure_remote,
     get_mode,
     info,
+    refresh_stats,
     # Models
     Work,
     SearchResult,
@@ -138,6 +114,8 @@ from ._core import (
     # Export
     save,
     SUPPORTED_FORMATS,
+    # Update (incremental refresh)
+    update,
 )
 
 # Checker
@@ -164,6 +142,7 @@ try:
 
     search = _supports_return_as(search)
     count = _supports_return_as(count)
+    find_by_title = _supports_return_as(find_by_title)
     get = _supports_return_as(get)
     get_many = _supports_return_as(get_many)
     enrich_dois = _supports_return_as(enrich_dois)
@@ -185,6 +164,7 @@ __all__ = [
     # Core search/retrieval
     "search",
     "count",
+    "find_by_title",
     "get",
     "get_many",
     "exists",
@@ -192,11 +172,11 @@ __all__ = [
     "enrich",
     "enrich_dois",
     # Configuration
-    "configure",
     "configure_http",
     "configure_remote",  # Backward compatibility alias
     "get_mode",
     "info",
+    "refresh_stats",
     # Data models
     "Work",
     "SearchResult",
@@ -214,6 +194,8 @@ __all__ = [
     # Export/Save
     "save",
     "SUPPORTED_FORMATS",
+    # Incremental database update
+    "update",
     # Citation checking
     "check_citations",
     "check_bibtex",
@@ -229,7 +211,7 @@ __all__ = [
 # These are exposed for advanced users but not part of the stable public API.
 # Use at your own risk - they may change without notice.
 #
-# from crossref_local.db import Database, connection
+# from crossref_local._core.store import works_store, WORKS
 # from crossref_local.config import Config
 # from crossref_local.remote import RemoteClient
 # from crossref_local.fts import search_dois

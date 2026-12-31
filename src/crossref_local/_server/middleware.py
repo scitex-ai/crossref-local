@@ -2,10 +2,11 @@
 
 try:
     from fastapi import Request
-    from starlette.middleware.base import BaseHTTPMiddleware
-except ImportError:  # fastapi/starlette absent — imported only under SERVER_AVAILABLE
-    Request = None  # type: ignore[assignment]
-    BaseHTTPMiddleware = object  # type: ignore[assignment]
+except ImportError as _exc:  # optional capability
+    raise ImportError(
+        "This feature needs the optional extra: pip install 'crossref-local[api]'"
+    ) from _exc
+from starlette.middleware.base import BaseHTTPMiddleware
 
 
 class UserContextMiddleware(BaseHTTPMiddleware):

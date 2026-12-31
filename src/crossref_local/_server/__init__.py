@@ -1,4 +1,4 @@
-"""FastAPI server for CrossRef Local with FTS5 search.
+"""FastAPI server for CrossRef Local.
 
 Modular server structure:
 - routes_works.py: /works endpoints
@@ -14,59 +14,42 @@ import os
 try:
     from fastapi import FastAPI
     from fastapi.middleware.cors import CORSMiddleware
-except ImportError:  # fastapi absent — the [server]-gated HTTP capability only
-    FastAPI = None  # type: ignore[assignment]
-    CORSMiddleware = None  # type: ignore[assignment]
-
-SERVER_AVAILABLE = FastAPI is not None
-SERVER_EXTRA_HINT = "pip install 'crossref-local[all]'"
+except ImportError as _exc:  # optional capability
+    raise ImportError(
+        "This feature needs the optional extra: pip install 'crossref-local[api]'"
+    ) from _exc
 
 from .. import __version__
+from .middleware import UserContextMiddleware
+from .routes_works import router as works_router
+from .routes_citations import router as citations_router
+from .routes_collections import router as collections_router
+from .routes_compat import router as compat_router
 
-if SERVER_AVAILABLE:
-    from .middleware import UserContextMiddleware
-    from .routes_works import router as works_router
-    from .routes_citations import router as citations_router
-    from .routes_collections import router as collections_router
-    from .routes_compat import router as compat_router
+# Create FastAPI app
+app = FastAPI(
+    title="CrossRef Local API",
+    description="Fast full-text search across 167M+ scholarly works",
+    version=__version__,
+)
 
-    # Create FastAPI app
-    app = FastAPI(
-        title="CrossRef Local API",
-        description="Fast full-text search across 167M+ scholarly works",
-        version=__version__,
-    )
+# Middleware
+app.add_middleware(UserContextMiddleware)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-    # Middleware
-    app.add_middleware(UserContextMiddleware)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-
-    # Include routers
-    app.include_router(works_router)
-    app.include_router(citations_router)
-    app.include_router(collections_router)
-    app.include_router(compat_router)
-else:
-    app = None
+# Include routers
+app.include_router(works_router)
+app.include_router(citations_router)
+app.include_router(collections_router)
+app.include_router(compat_router)
 
 
-def _register_routes() -> None:
-    """Register plain route functions against the FastAPI app.
-
-    A no-op without fastapi: there is no app to register against.
-    """
-    if app is None:
-        return
-    app.get("/")(root)
-    app.get("/health")(health)
-    app.get("/info")(info)
-
-
+@app.get("/")
 def root():
     """API root with endpoint information."""
     return {
@@ -93,46 +76,53 @@ def root():
     }
 
 
+@app.get("/health")
 def health():
-    """Health check endpoint."""
-    from .._core.db import get_db
+    """Health check endpoint.
 
-    db = get_db()
+    Reports the store this host reads under ``store``. That value is a
+    credential-free description, never the connection string: a DSN can
+    carry a password and this response is public.
+
+    ``store_available`` only resolves the target — it opens no connection
+    — so a probe of this endpoint stays O(1) no matter how far away the
+    store is. A target that resolves but refuses the connection surfaces
+    at first real use, naming the address and the reason.
+    """
+    from .._core.config import Config, store_available
+
+    available = store_available()
     return {
-        "status": "healthy",
-        "database_connected": db is not None,
-        "database_path": str(db.db_path) if db else None,
+        "status": "healthy" if available else "degraded",
+        "store": Config.describe_store(),
     }
 
 
+@app.get("/info")
 def info():
-    """Get database statistics."""
-    from .._core.db import get_db
+    """Get corpus statistics.
+
+    Counts come from the exact-count cache written by ``refresh_stats``
+    (``crossref-local sync-stats``), or are reported as unavailable when
+    that cache is absent. This endpoint NEVER counts: the store has no
+    aggregate, so counting means reading every record, and a probe must
+    not cost that. ``counts_source`` labels which path produced the
+    numbers.
+    """
+    from .._core.config import Config
+    from .._core.stats import get_counts, read_recency
     from .models import InfoResponse
 
-    db = get_db()
-
-    # Use MAX(rowid) as fast O(1) approximation (COUNT(*) is too slow on 167M+ rows)
-    row = db.fetchone("SELECT MAX(rowid) as count FROM works")
-    work_count = row["count"] if row else 0
-
-    try:
-        row = db.fetchone("SELECT MAX(rowid) as count FROM works_fts")
-        fts_count = row["count"] if row else 0
-    except Exception:
-        fts_count = 0
-
-    try:
-        row = db.fetchone("SELECT MAX(rowid) as count FROM citations")
-        citation_count = row["count"] if row else 0
-    except Exception:
-        citation_count = 0
+    counts = get_counts()
 
     return InfoResponse(
-        total_papers=work_count,
-        fts_indexed=fts_count,
-        citations=citation_count,
-        database_path=str(db.db_path),
+        total_papers=counts["works"],
+        fts_indexed=counts["fts_indexed"],
+        citations=counts["citations"],
+        counts_source=counts["counts_source"],
+        counts_computed_at=counts["counts_computed_at"],
+        store=Config.describe_store(),
+        **read_recency(),
     )
 
 
@@ -149,9 +139,6 @@ DEFAULT_HOST = os.environ.get(
 )
 
 
-_register_routes()
-
-
 def run_server(host: str = None, port: int = None, force: bool = False):
     """Run the FastAPI server.
 
@@ -162,17 +149,10 @@ def run_server(host: str = None, port: int = None, force: bool = False):
     """
     try:
         import uvicorn
-    except ImportError as e:
-        raise RuntimeError(
-            "uvicorn is not installed, so the crossref-local HTTP server is "
-            f"unavailable. Install it with: {SERVER_EXTRA_HINT}"
-        ) from e
-
-    if app is None:
-        raise RuntimeError(
-            "fastapi is not installed, so the crossref-local HTTP server is "
-            f"unavailable. Install it with: {SERVER_EXTRA_HINT}"
-        )
+    except ImportError as exc:
+        raise ImportError(
+            "The server needs the optional extra: pip install 'crossref-local[api]'"
+        ) from exc
 
     host = host or DEFAULT_HOST
     port = port or DEFAULT_PORT

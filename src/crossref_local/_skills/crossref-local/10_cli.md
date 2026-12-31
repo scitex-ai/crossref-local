@@ -37,6 +37,7 @@ crossref-local search QUERY [OPTIONS]
 |--------|-------------|
 | `-n N`, `--number N` | Number of results (default: 10) |
 | `-o N`, `--offset N` | Skip first N results |
+| `--year-from Y`, `--year-to Y` | Only works published in these years, both included |
 | `-a`, `--abstracts` | Show abstracts |
 | `-A`, `--authors` | Show author list |
 | `-if`, `--impact-factor` | Show OpenAlex impact factor |
@@ -45,8 +46,7 @@ crossref-local search QUERY [OPTIONS]
 | `--format {text,json,bibtex}` | Format for `--save` (default: json) |
 
 ```bash
-crossref-local search "hippocampal sharp wave ripples"
-crossref-local search "CRISPR" -n 20 -a -A --json
+crossref-local search "CRISPR" --year-from 2020 -n 20 -a -A --json
 crossref-local search "machine learning" --save papers.bib --format bibtex
 crossref-local search "epilepsy" -n 100 --save results.json
 ```
@@ -104,11 +104,60 @@ echo "10.1038/nature12373" | crossref-local check
 crossref-local status [--json]
 ```
 
-Shows environment variables, database locations, API health, and counts.
+Alias for `show-status`. Shows environment variables, the resolved store,
+API health, and the cached corpus counts.
+
+### `update-db`
+
+Refresh a **small** store from the CrossRef REST API, one work at a time and
+without citation pairs. It refuses more than a million changed works, and any
+corpus made by `db build`; for those see [18_bulk-load.md](18_bulk-load.md). With no recorded sync date and
+no `--since` it stops (exit 1): pass the date up to which the corpus is
+complete. An incomplete run never moves the recorded date.
+
+```
+crossref-local update-db [OPTIONS]
+```
+
+| Option | Description |
+|--------|-------------|
+| `--since YYYY-MM-DD` | Start date (default: last recorded sync; required if none is recorded) |
+| `--dry-run` | Preview only — no API calls that write, no store changes |
+| `-y`, `--yes` | **Required** for a real run (non-interactive contract) |
+| `--quiet` | Minimal stdout, for cron |
+
+```bash
+crossref-local update-db --yes                      # since last sync
+crossref-local update-db --yes --since 2026-03-01   # explicit start date
+crossref-local update-db --dry-run                  # preview, no writes
+```
+
+Exit codes: `0` success, `1` update failed, `2` refused (`--yes` missing on
+a mutating run). `update` is a deprecated alias for this command.
+
+Point `CROSSREF_LOCAL_UPDATE_FEED` at a local JSON feed file to drive the
+same code path with no network (CI, air-gapped hosts).
+
+### `db build` / `build-index` / `status` / `fetch` / `merge`
+
+Build a corpus from the yearly public data file and keep it current: [18_bulk-load.md](13_bulk-load.md).
+
+### `sync-stats`
+
+Count every collection exactly and write the count cache that `status` and
+`info()` read. Slow by design — it reads each collection in full — so run it
+from the ingest pipeline or on a schedule, never in a hot path.
+
+```bash
+crossref-local sync-stats
+```
+
+Without it, `info()` reports `counts_source: "unavailable"` rather than a
+number nobody measured. `refresh-stats` is a deprecated alias.
 
 ### `relay`
 
-Run an HTTP relay server exposing the SQLite DB over REST.
+Run an HTTP relay server exposing this host's shared store over REST.
 
 ```
 crossref-local relay [OPTIONS]
@@ -136,7 +185,7 @@ MCP server subcommands. See [11_mcp.md](11_mcp.md).
 ```bash
 crossref-local mcp start              # stdio (Claude Desktop)
 crossref-local mcp start -t http      # HTTP transport
-crossref-local mcp doctor             # diagnose setup
+crossref-local mcp doctor             # diagnose dependencies + store
 crossref-local mcp installation       # show client config
 crossref-local mcp list-tools         # list MCP tools
 crossref-local mcp list-tools -vvv    # with full docs

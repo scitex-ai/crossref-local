@@ -229,6 +229,77 @@ def test_remote_client_search_propagates_total_from_server(api_server):
     assert result.total == 100
 
 
+def _works_answer(**extra):
+    return {"query": "x", "total": 1, "returned": 1, "elapsed_ms": 1.0,
+            "results": [{"doi": "10.1234/a", "title": "A", "year": 2023}], **extra}
+
+
+def test_remote_client_search_accepts_an_answer_filtered_by_year(api_server):
+    # Arrange
+    base_url, table = api_server
+    table.set("GET", "/works", _works_answer(year_from=2023, year_to=2023))
+    client = RemoteClient(base_url)
+    # Act
+    result = client.search(query="x", year=2023)
+    # Assert
+    assert result.total == 1
+
+
+def test_remote_client_search_refuses_an_answer_that_ignored_the_year(api_server):
+    # Arrange
+    base_url, table = api_server
+    table.set("GET", "/works", _works_answer())
+    client = RemoteClient(base_url)
+    # Act
+    # Assert
+    with pytest.raises(ConnectionError, match="cannot filter by year"):
+        client.search(query="x", year_from=2020)
+
+
+def test_remote_client_search_without_a_year_accepts_an_older_server(api_server):
+    # Arrange
+    base_url, table = api_server
+    table.set("GET", "/works", _works_answer())
+    client = RemoteClient(base_url)
+    # Act
+    result = client.search(query="x")
+    # Assert
+    assert result.total == 1
+
+
+def test_remote_client_search_refuses_a_year_together_with_a_bound(api_server):
+    # Arrange
+    base_url, _ = api_server
+    client = RemoteClient(base_url)
+    # Act
+    # Assert
+    with pytest.raises(ValueError):
+        client.search(query="x", year=2023, year_from=2020)
+
+
+def test_remote_client_find_by_title_returns_the_works(api_server):
+    # Arrange
+    base_url, table = api_server
+    work = {"doi": "10.1234/a", "title": "A", "impact_factor": None}
+    table.set("GET", "/titles", {"title": "A", "returned": 1, "results": [work]})
+    client = RemoteClient(base_url)
+    # Act
+    works = client.find_by_title("A")
+    # Assert
+    assert [w.doi for w in works] == ["10.1234/a"]
+
+
+def test_remote_client_find_by_title_says_when_the_server_cannot(api_server):
+    # Arrange
+    base_url, table = api_server
+    table.set("GET", "/titles", 404)
+    client = RemoteClient(base_url)
+    # Act
+    # Assert
+    with pytest.raises(ConnectionError, match="cannot look up titles"):
+        client.find_by_title("A")
+
+
 def test_remote_client_search_parses_results_into_work_objects(api_server):
     # Arrange
     base_url, table = api_server
