@@ -1,12 +1,5 @@
 name: import-smoke
 
-# PILOT: org-level reusable-workflow caller (scitex-ai/.github, 2026-07-10).
-# Same purpose as before (bare `pip install -e .` + `import crossref_local`
-# smoke check), now via scitex-ai/.github's import-smoke reusable workflow.
-# NOTE: runner/install now self-hosted spartan-cpu + uv (was ubuntu-latest
-# + venv/pip) — same infra-normalization note as pytest-matrix, see PR.
-# Triggers preserved verbatim from the prior local file.
-
 on:
   push:
     branches: [main, develop]
@@ -20,4 +13,6 @@ jobs:
   import-smoke:
     # New required-status-check context: "import-smoke / import-smoke-on-ubuntu-py3-12"
     uses: scitex-ai/.github/.github/workflows/import-smoke.yml@main
+    with:
+      runs_on: ${{ vars.CI_CHECKS_RUNS_ON || '["ubuntu-24.04"]' }}
     secrets: inherit

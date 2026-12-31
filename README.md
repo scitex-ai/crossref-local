@@ -1,9 +1,3 @@
-<!-- ---
-!-- Timestamp: 2026-01-16 19:15:51
-!-- Author: ywatanabe
-!-- File: /home/ywatanabe/proj/crossref-local/README.md
-!-- --- -->
-
 # CrossRef Local (<code>crossref-local</code>)
 
 <p align="center">
@@ -17,7 +11,7 @@
 ## Demo
 
 <p align="center">
-  <img src="examples/readme_figure.png" alt="CrossRef Local Demo" width="800"/>
+  <img src="examples/02_citation_network/citation_network.png" alt="Citation network built from the local CrossRef corpus" width="800"/>
 </p>
 
 ```bash
@@ -31,8 +25,9 @@ crossref-local search-by-doi 10.1038/nature11247
 crossref-local mcp serve
 ```
 
-The image is a live capture against the local store; the `<details>`
-block below has a 6m55s MCP-driven demo video.
+The citation network was built from the local corpus. The [impact factor
+examples](examples/03_impact_factor/) include a comparison plot using fictional
+journals and synthetic citation counts.
 
 ## Architecture
 

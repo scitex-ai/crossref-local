@@ -76,5 +76,4 @@ successful open-source projects with dual-licensing models.
 
 ## Questions
 
-If you have questions about this CLA, please open an issue or contact
-ywatanabe@scitex.ai.
+If you have questions about this CLA, please open a repository issue.

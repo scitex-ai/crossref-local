@@ -166,14 +166,14 @@ You can configure both local and remote servers:
 
 ### Firewall
 
-Restrict access to trusted networks:
+Restrict access to trusted networks. Replace the example subnet with your trusted subnet.
 
 ```bash
 # UFW example
-sudo ufw allow from 192.168.1.0/24 to any port 8082
+sudo ufw allow from 192.0.2.0/24 to any port 8082
 
 # iptables example
-iptables -A INPUT -p tcp --dport 8082 -s 192.168.1.0/24 -j ACCEPT
+iptables -A INPUT -p tcp --dport 8082 -s 192.0.2.0/24 -j ACCEPT
 iptables -A INPUT -p tcp --dport 8082 -j DROP
 ```
 

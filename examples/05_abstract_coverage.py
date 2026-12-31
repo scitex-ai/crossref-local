@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Timestamp: "2026-02-10 (ywatanabe)"
-# File: /home/ywatanabe/proj/crossref-local/examples/05_abstract_coverage.py
 
 """Calculate abstract coverage statistics for the CrossRef Local corpus.
 

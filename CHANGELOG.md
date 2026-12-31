@@ -5,85 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.9.2] - 2026-12-31
 
-### Added
-- `crossref-local db build | build-index | status` — builds a new corpus from
-  CrossRef's yearly public data file in a PostgreSQL database of its own.
-  Interruptible at any point; damaged parts and skipped records are recorded
-  with the reason; stops before free disk space falls below `--min-free-gb`.
-- Bulk-loaded corpora get an index for exact titles, without case and
-  punctuation. The key keeps the letters of every script.
-- `db build` refuses a database with locale C: its text index would take dashes
-  and quotation marks for letters, and many words could not be found.
-- `crossref-local db fetch | merge` — keeps such a corpus current: one file per
-  day of changed works from the REST API, merged with their citation pairs. The
-  sync date moves only when no day is missing.
-- `CROSSREF_LOCAL_CONTACT_EMAIL` — optional contact address for requests to
-  CrossRef. No address is sent by default any more.
-- Search and count take `year_from` / `year_to`, both included: Python, async,
-  HTTP (`/works`), MCP, and `--year-from` / `--year-to` on the command line. A
-  work without a year is left out when a bound is given.
-- `find_by_title(title)` and `GET /titles` return the works with exactly this
-  title, without regard to case and punctuation. Bulk-loaded corpora answer from
-  their title index; others compare the hits of a text search.
-- In a bulk-loaded corpus, a search lists the works first whose whole title is
-  the query.
-- `info()` and `/info` say how recent the corpus is: `last_sync_date`, and
-  `complete_up_to` for a corpus filled by a bulk load (otherwise null: not
-  known).
-- `crossref_local._core.stats.read_coverage()` — source, cut-off date, parts and
-  records of a bulk-loaded corpus.
-
-### Changed (breaking)
-- `update-db` stops with an error when no sync date is recorded and no `--since`
-  is given. It used to fetch the last 7 days only and record the corpus as
-  current, hiding every older change.
-- `update-db` is for small stores: it refuses a corpus made by `db build` (it
-  writes no citation pairs) and more than a million changed works. It selects by
-  update date instead of index date, so citation counts of works that did not
-  otherwise change are no longer refreshed, and it waits and retries when
-  CrossRef refuses a request.
-- `update-db` fails when the CrossRef feed ends early (it used to record the
-  run as complete), and a run started after the recorded sync date no longer
-  moves that date over the gap.
-- `import crossref_local` no longer reads `.env` files. It used to walk
-  `.env` files from cwd up to `$HOME` and copy every entry into `os.environ`,
-  credentials included, and subprocesses inherited them. SciTeX packages do
-  not read `.env`. crossref-local settings (`CROSSREF_LOCAL_*`,
-  `SCITEX_SCHOLAR_CROSSREF_*`, `SCITEX_DIR`, and `SCITEX_STORE_DSN` through
-  scitex-dev) come from the process environment. If you kept these settings
-  in a `.env`, export them in your shell instead. Requires
-  `scitex-config>=0.4.2`, which reads no `.env` at all.
-
-### Changed
-- New stores get no index on the works' title, journal, ISSN, year and type or
-  on the citing year: no query uses them, and a very long title could not be
-  stored under one. Existing stores keep theirs.
-
-### Fixed
-- The remote client accepted `year` and ignored it, so its results were of any
-  year. It filters now, and refuses the answer of a server too old to filter.
-- NUL characters, lone surrogates, explicit nulls and odd dates in a CrossRef
-  record no longer stop an update.
-- The sync date is the UTC date at the start of the run, not the local one.
-- `update-db` without a recorded last sync date now stops and asks for
-  `--since`. It used to start seven days back and then record today as the
-  last sync, so older changes were skipped for good.
-- `scitex-dev ecosystem audit-all crossref-local` reports 0 errors (it reported 53).
-  - Optional server and MCP imports are guarded and name their extra: fastapi, pydantic and uvicorn come from `[api]`, fastmcp from `[mcp]`. `[api]` and `[dev]` now declare pydantic.
-  - The impact-factor moving average no longer needs numpy.
-  - Output goes through scitex-logging instead of `print`, Rich `Console.print` and stdlib `logging`. Tables and panels are rendered to text and emitted on the stdout console. `python -m crossref_local._core.ingest` prints its JSON stats as a prefix-free line.
-- `completion` subcommands follow the CLI conventions:
-  - `install` and `uninstall` take `--dry-run`;
-  - `uninstall` takes `--yes`;
-  - `status` takes `--json`;
-  - `completion print --shell X` replaces the noun leaves `bash` / `zsh` / `fish`, which remain as hidden aliases.
-
-### Changed
-
-- CI: the docs check can run on GitHub's own machines when the organization
-  variable `CI_CHECKS_RUNS_ON` says so. Releases stay on our runners.
+- Build a PostgreSQL corpus from the Crossref public data file with `db build`.
+  Keep it current with `db fetch` and `db merge`, and check its coverage with
+  `db status` and `info()`.
+- Filter search and count by publication year. Use `find_by_title()` or
+  `GET /titles` for an exact title match. Bulk-built corpora rank exact titles
+  first in ordinary search.
+- The local API now uses the SciTeX PostgreSQL store. Set `SCITEX_STORE_DSN`
+  in the process environment. The old database-file setting and automatic
+  `.env` loading are gone.
+- `update-db` is for small corpora. Give it `--since` for the first sync.
+  It detects incomplete feeds and preserves the recorded date across gaps.
+- The impact-factor comparison demo uses synthetic citation counts.
 
 ## [0.9.0] - 2026-08-30
 
