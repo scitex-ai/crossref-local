@@ -693,3 +693,6 @@ tests/crossref_local/fixtures/*.json
 _.venv/
 .coverage
 .worktrees/
+
+# Generated synthetic impact factor demo
+/examples/03_impact_factor/synthetic_out/
