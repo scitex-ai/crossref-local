@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Timestamp: "2026-01-11 (ywatanabe)"
-# File: /home/ywatanabe/proj/crossref_local/examples/citation_network/generate_visualization.py
 
 """Generate citation network visualization for README.
 

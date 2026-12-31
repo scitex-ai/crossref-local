@@ -31,29 +31,41 @@ class BuildRefusedError(RuntimeError):
     """The build was not started; no record was written."""
 
 
-def _parts(dsn: str) -> tuple[set[str], set[str], str]:
+def _parts(
+    dsn: str, *, setting: str = "The target DSN"
+) -> tuple[set[str], set[str], str]:
+    from psycopg import Error
     from psycopg.conninfo import conninfo_to_dict
 
-    info = conninfo_to_dict(dsn)
-    hosts = f"{info.get('host') or ''},{info.get('hostaddr') or ''}"
-    ports = str(info.get("port") or "")
-    return (
-        {h.strip().lower() for h in hosts.split(",") if h.strip()},
-        {p.strip() for p in ports.split(",") if p.strip()},
-        str(info.get("dbname") or ""),
-    )
+    try:
+        info = conninfo_to_dict(dsn)
+    except Error:
+        # libpq can quote the entire setting. Raise after leaving the handler
+        # so it is absent from both the new exception and its context.
+        pass
+    else:
+        hosts = f"{info.get('host') or ''},{info.get('hostaddr') or ''}"
+        ports = str(info.get("port") or "")
+        return (
+            {h.strip().lower() for h in hosts.split(",") if h.strip()},
+            {p.strip() for p in ports.split(",") if p.strip()},
+            str(info.get("dbname") or ""),
+        )
+    raise BuildRefusedError(f"{setting} cannot be read.")
 
 
 def describe(dsn: str) -> str:
-    """Host, port and database. Never the user or a password."""
+    """Render just the host, port and database from parsed connection settings.
+
+    libpq parses both keyword and URL credentials, including query parameters.
+    Only the three fields needed to identify the database are displayed.
+    """
     hosts, ports, database = _parts(dsn)
     return f"{','.join(sorted(hosts))}:{','.join(sorted(ports))}/{database}"
 
 
 def check_dsn(dsn: str | None, *, allow_store_server: bool = False) -> str:
     """Refuse a DSN that is absent, incomplete, or on the shared store's server."""
-    import psycopg
-
     if not dsn:
         raise BuildRefusedError(
             "No target. Pass --dsn postgresql://USER@HOST:PORT/DATABASE. "
@@ -62,11 +74,7 @@ def check_dsn(dsn: str | None, *, allow_store_server: bool = False) -> str:
         )
     if not dsn.startswith(("postgresql://", "postgres://")):
         raise BuildRefusedError("The DSN must start with postgresql://")
-    try:
-        hosts, ports, database = _parts(dsn)
-    except psycopg.Error:
-        # libpq's message quotes the string, and with it a password.
-        raise BuildRefusedError("The DSN cannot be read.") from None
+    hosts, ports, database = _parts(dsn)
     named = (("host", hosts), ("port", ports), ("database", database))
     missing = [name for name, value in named if not value]
     if missing:
@@ -79,7 +87,7 @@ def check_dsn(dsn: str | None, *, allow_store_server: bool = False) -> str:
     same = False
     shared = os.environ.get("SCITEX_STORE_DSN")
     if shared:
-        shared_hosts, shared_ports, _ = _parts(shared)
+        shared_hosts, shared_ports, _ = _parts(shared, setting="SCITEX_STORE_DSN")
         same = bool(hosts & shared_hosts and ports & (shared_ports or {"5432"}))
     if same or SHARED_STORE_PORT in ports:
         raise BuildRefusedError(
@@ -101,27 +109,31 @@ def connect(dsn: str, *, name: str = _LOCK) -> Any:
     """
     import psycopg
 
-    conn = psycopg.connect(
-        dsn, autocommit=True, application_name=name, connect_timeout=15
+    try:
+        conn = psycopg.connect(
+            dsn, autocommit=True, application_name=name, connect_timeout=15
+        )
+    except psycopg.Error:
+        pass
+    else:
+        try:
+            conn.execute("SET synchronous_commit = off")
+            conn.execute("SET client_connection_check_interval = '5s'")
+            conn.execute("SET client_min_messages = warning")
+        except BaseException:
+            conn.close()
+            raise
+        return conn
+    raise BuildRefusedError(
+        f"Cannot connect to {describe(dsn)}. Check the address and credentials.\n"
+        "The database must exist. Create it with: createdb --template=template0 "
+        "--encoding=UTF8 --locale=C.UTF-8 NAME"
     )
-    conn.execute("SET synchronous_commit = off")
-    conn.execute("SET client_connection_check_interval = '5s'")
-    conn.execute("SET client_min_messages = warning")
-    return conn
 
 
 def open_target(dsn: str) -> Any:
     """Connect for a build, check the database, and take the one-loader lock."""
-    import psycopg
-
-    try:
-        conn = connect(dsn)
-    except psycopg.OperationalError as exc:
-        raise BuildRefusedError(
-            f"Cannot connect to {describe(dsn)}: {str(exc).strip()}\n"
-            "The database must exist. Create it with: createdb --template=template0 "
-            "--encoding=UTF8 --locale=C.UTF-8 NAME"
-        ) from None
+    conn = connect(dsn)
     try:
         _check_database(conn, dsn)
         # The server lets go of a lock a moment after its connection was closed,

@@ -47,7 +47,7 @@ from crossref_local._build import (  # noqa: E402
     finish_corpus,
 )
 from crossref_local._build.space import SpaceGuard  # noqa: E402
-from crossref_local._build.target import check_dsn, connect  # noqa: E402
+from crossref_local._build.target import check_dsn, connect, describe  # noqa: E402
 from crossref_local._core.normalize import TEXT_MAX_BYTES  # noqa: E402
 from crossref_local.cli import cli  # noqa: E402
 
@@ -94,17 +94,92 @@ def test_the_server_of_the_shared_store_is_refused_on_any_port(store_dsn):
         check_dsn(store_dsn)
 
 
+@pytest.mark.parametrize(
+    "connection",
+    [
+        "host=db port=5433 dbname=corpus user=example password={}",
+        "postgresql://example:{}@db:5433/corpus",
+        "postgresql://db:5433/corpus?password={}",
+    ],
+)
+def test_connection_description_shows_only_the_target(connection):
+    # Arrange
+    dsn = connection.format("synthetic-marker")
+    # Act
+    description = describe(dsn)
+    # Assert
+    assert description == "db:5433/corpus"
+
+
+def _refusal(action, dsn, **options):
+    with pytest.raises(BuildRefusedError) as refusal:
+        action(dsn, **options)
+    return refusal.value
+
+
 def test_a_refusal_does_not_show_the_password():
     # Arrange
-    dsn = "postgresql://me:hunter2@db:55432/corpus"
-    message = "not refused: hunter2"
+    marker = "synthetic-marker"
+    dsn = f"postgresql://example:{marker}@db:55432/corpus"
     # Act
-    try:
-        check_dsn(dsn)
-    except BuildRefusedError as refusal:
-        message = str(refusal)
+    refusal = _refusal(check_dsn, dsn)
     # Assert
-    assert "hunter2" not in message
+    assert marker not in str(refusal)
+
+
+@pytest.fixture
+def invalid_shared_connection():
+    before = os.environ.get("SCITEX_STORE_DSN")
+    marker = "synthetic-marker"
+    os.environ["SCITEX_STORE_DSN"] = f"postgressql://example:{marker}@db"
+    try:
+        yield
+    finally:
+        if before is None:
+            os.environ.pop("SCITEX_STORE_DSN", None)
+        else:
+            os.environ["SCITEX_STORE_DSN"] = before
+
+
+def test_invalid_shared_connection_has_no_raw_exception(invalid_shared_connection):
+    # Arrange
+    dsn = "postgresql://db:5433/corpus"
+    # Act
+    refusal = _refusal(check_dsn, dsn)
+    # Assert
+    assert (str(refusal), refusal.__cause__, refusal.__context__) == (
+        "SCITEX_STORE_DSN cannot be read.",
+        None,
+        None,
+    )
+
+
+def test_invalid_target_connection_has_no_raw_exception():
+    # Arrange
+    marker = "synthetic-marker"
+    dsn = f"postgresql://db:5433/corpus?password={marker}&unknown=1"
+    # Act
+    refusal = _refusal(check_dsn, dsn, allow_store_server=True)
+    # Assert
+    assert (str(refusal), refusal.__cause__, refusal.__context__) == (
+        "The target DSN cannot be read.",
+        None,
+        None,
+    )
+
+
+def test_connection_failure_has_no_raw_exception(tmp_path):
+    # Arrange
+    marker = "synthetic-marker"
+    dsn = f"host={tmp_path} port=5433 dbname=corpus password={marker}"
+    # Act
+    refusal = _refusal(connect, dsn)
+    # Assert
+    assert (marker in str(refusal), refusal.__cause__, refusal.__context__) == (
+        False,
+        None,
+        None,
+    )
 
 
 def test_a_database_with_other_tables_is_refused(new_database, tmp_path):
@@ -470,12 +545,14 @@ def killed(new_database, generated):
     process.send_signal(signal.SIGKILL)
     process.wait()
     _wait(
-        lambda: query(
-            dsn,
-            "SELECT count(*) FROM pg_stat_activity WHERE datname = "
-            "current_database() AND application_name LIKE '%% worker'",
+        lambda: (
+            query(
+                dsn,
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = "
+                "current_database() AND application_name LIKE '%% worker'",
+            )
+            == [(0,)]
         )
-        == [(0,)]
     )
     return dsn, corpus_status(dsn), query(dsn, f"SELECT count(*) FROM {WORKS}")
 
@@ -642,7 +719,8 @@ def ordinary(new_database, generated):
 
 def _most_cited(dsn):
     return query(
-        dsn, f"SELECT cited_doi FROM {EDGES} GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1"
+        dsn,
+        f"SELECT cited_doi FROM {EDGES} GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1",
     )[0][0]
 
 

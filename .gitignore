@@ -38,10 +38,8 @@ docs/to_claude/
 **/*.env
 **/*__pycache__
 **/*.egg-info
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/Custom/Specific.gitignore ###
 # Please add files here
 
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/Custom/Claude.gitignore ###
 docs/to_claude
 docs/from_agents
 docs/from_user
@@ -50,11 +48,9 @@ CLAUDE.md
 mgmt
 .mcp.json
 
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/Custom/Secrets.gitignore ###
 .git-crypt/keys
 **/*secret*
 
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/Custom/Development.gitignore ###
 # old directories as trash bin
 *old*
 **/*old*
@@ -86,21 +82,17 @@ mgmt
 # TODO
 **/TODO.md
 
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/Custom/MyEmacs.gitignore ###
 **/*~undo-tree~
 **/undohist/*
 
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/Custom/Apptainer.gitignore ###
 **/*.log
 **/*.sandbox/*
 **/*.sif
 **/build-temp-*
 
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/Custom/Django.gitignore ###
 ./staticfiles*
 ./static/bootstrap*
 
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/Custom/LargeFiles.gitignore ###
 data/*
 
 **/*.csv
@@ -152,7 +144,6 @@ data/*
 **/*.JNB
 **/*.jnb
 
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/Python.gitignore ###
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
@@ -314,10 +305,8 @@ cython_debug/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/Django.gitignore ###
 
 
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/TeX.gitignore ###
 ## Core latex/pdflatex auxiliary files:
 *.aux
 *.lof
@@ -625,7 +614,6 @@ TSWLatexianTemp*
 # Uncomment the next line to have this generated file ignored.
 #*Notes.bib
 
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/Global/Emacs.gitignore ###
 # -*- mode: gitignore; -*-
 *~
 \#*\#
@@ -675,16 +663,13 @@ flycheck_*.el
 # network security
 /network-security.data
 
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/Custom/SQL.gitignore ###
 **/*.db
 *.db-shm
 *.db-wal
 
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/Custom/GitKeep.gitignore ###
 !.gitkeep
 !**/.gitkeep
 
-### Source: /home/ywatanabe/.git-templates/.gitignore-templates/Custom/SLURM.gitignore ###
 slurm_logs
 GITIGNORED/
 # Test fixtures (generated)
@@ -696,3 +681,6 @@ _.venv/
 
 # Generated synthetic impact factor demo
 /examples/03_impact_factor/synthetic_out/
+
+# Sphinx build cache contains local paths.
+/src/crossref_local/_sphinx_html/.doctrees/

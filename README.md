@@ -1,9 +1,3 @@
-<!-- ---
-!-- Timestamp: 2026-01-16 19:15:51
-!-- Author: ywatanabe
-!-- File: /home/ywatanabe/proj/crossref-local/README.md
-!-- --- -->
-
 # CrossRef Local (<code>crossref-local</code>)
 
 <p align="center">

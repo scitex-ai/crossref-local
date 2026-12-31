@@ -12,13 +12,7 @@ jobs:
     # suppress the tag-push and release workflows when the auto-commit
     # is the most recent commit on develop at release time.
     if: "!contains(github.event.head_commit.message, 'docs(sphinx_html): refresh from CI build')"
-    # CI_CHECKS_RUNS_ON sends the checks of public repositories to GitHub's own
-    # machines (the operator, 25 December 2026).
-    runs-on: >-
-      ${{ fromJSON((github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository
-          && '["ubuntu-latest"]')
-          || vars.CI_CHECKS_RUNS_ON || vars.CI_RUNS_ON || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(vars.CI_CHECKS_RUNS_ON || '["ubuntu-24.04"]') }}
     permissions:
       contents: write
     steps:
@@ -47,9 +41,9 @@ jobs:
       - name: Build Sphinx HTML (warnings fail PRs only)
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            sphinx-build -W -b html docs/sphinx docs/sphinx/_build/html
+            sphinx-build -W -d "$RUNNER_TEMP/doctrees" -b html docs/sphinx docs/sphinx/_build/html
           else
-            sphinx-build -b html docs/sphinx docs/sphinx/_build/html
+            sphinx-build -d "$RUNNER_TEMP/doctrees" -b html docs/sphinx docs/sphinx/_build/html
           fi
 
       - name: Refresh src/crossref_local/_sphinx_html/ (develop push only)

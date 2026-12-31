@@ -1,209 +1,347 @@
 name: release
 
-# Tag-driven release pipeline — SELF-HOSTED (Spartan CPU) via the scitex-ci SIF.
-#
-# The intended operator flow is:
-#
-#     git tag vX.Y.Z && git push origin vX.Y.Z
-#
-# Everything else fires automatically:
-#
-#   1. test          — matrix pytest INSIDE the SIF. Must pass or the pipeline
-#                      halts; nothing is published until tests are green on the
-#                      tagged commit.
-#   2. build         — wheel + sdist built INSIDE the SIF, uploaded as artifact.
-#   3. publish       — PyPI via MANUAL OIDC trusted publishing INSIDE the SIF.
-#   4. release       — GitHub Release with CHANGELOG notes + artifacts.
-#
-# develop→main promotion is a DELIBERATE, separate PR (operator policy);
-# this pipeline never auto-syncs main.
-#
-# WHY the SIF (operator standardization 2026-06-18, fleet canary 2026-06-21):
-# the Spartan compute runners have NO Python on the bare node, so the old
-# `actions/setup-python@v5` step failed at init ("version 3.x not found for
-# this OS"). The working pytest-matrix CI runs INSIDE the pre-built, reused
-# scitex-ci SIF (`apptainer exec ci-cpu.sif`), which bakes python 3.11/3.12/
-# 3.13 + pip + uv + fd at /opt/venv-<ver>. This release pipeline mirrors that:
-#   - test/build run `bash .github/ci/exec-in-sif.sh <inner>.sh <pyver>`.
-#   - publish CANNOT use pypa/gh-action-pypi-publish (a Docker action; the
-#     compute nodes have no Docker), so it does MANUAL OIDC trusted publishing
-#     inside the SIF (.github/ci/publish-in-sif.sh): GitHub OIDC JWT →
-#     PyPI mint-token → twine upload. Trust config on PyPI is unchanged.
-#   - actions/checkout, upload/download-artifact, codecov are JS actions and
-#     run fine on the self-hosted runner.
-# fail-loud: a missing SIF/shim/interpreter is a HARD error, never a
-# bare-runner fallback.
-#
-# Shared runner admission selects the Organization CPU pool (forks and
-# non-members go to ubuntu-latest). SCITEX_CI_SIF selects the image and
-# SCITEX_CI_SIF_SHA256 verifies it before any inner script runs; apptainer
-# is SCITEX_CI_APPTAINER when executable, else the host's PATH apptainer.
-#
-# Manual re-run: the workflow also accepts a `version` input via
-# workflow_dispatch so you can re-publish without re-tagging.
-
+# The one release program of all SciTeX packages, on GitHub's own machines.
+# A tag vX.Y.Z goes to PyPI only after four jobs, each on its own machine:
+#   prove    the tag is a step of main, made by one pull request of this
+#            repository, and every check in NEEDED is green for these files
+#   build    makes one wheel and one source archive
+#   inspect  reads the archives, runs nothing of them, and fixes their sums
+#   install  installs and imports the wheel
+# publish uploads only the files with those sums.
+# PyPI trusts this file name and the environment "pypi": rename neither.
+# Client words and personal data are checked before the tag, never in public.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Tag to publish (e.g. v0.10.19) — must already exist on the repo'
+      tag:
+        description: An existing tag vX.Y.Z that is not on PyPI yet
         required: true
         type: string
 
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 env:
-  SCITEX_CI_APPTAINER: ${{ vars.SCITEX_CI_APPTAINER }}
-  SCITEX_CI_SIF: ${{ vars.SCITEX_CI_SIF }}
-  SCITEX_CI_SIF_SHA256: ${{ vars.SCITEX_CI_SIF_SHA256 }}
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
-  runner-admission:
-    uses: scitex-ai/.github/.github/workflows/runner-admission.yml@d7d96c34d68cdfbb5503a933591f7748b5aa30ee
-    permissions: {}
-    with:
-      runs_on: '["self-hosted","Linux","X64","scitex-org-cpu"]'
-
-  test:
-    needs: [runner-admission]
-    runs-on: >-
-      ${{ needs.runner-admission.outputs.native_authorized == 'true'
-          && fromJSON('{"group":"Organization","labels":["self-hosted","Linux","X64","scitex-org-cpu"]}')
-          || fromJSON('["ubuntu-latest"]') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+  prove:
+    # By hand only from main, so that no other branch can bring its own program.
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
     steps:
-      - name: Resolve version
-        id: ver
-        run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            v="${GITHUB_REF#refs/tags/}"
-          else
-            v="${{ inputs.version }}"
-          fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - name: The tag has the form vX.Y.Z
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$ ]]'
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
         with:
-          ref: ${{ steps.ver.outputs.version }}
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
           fetch-depth: 0
-      # CI drivers come from the workflow revision; the package source comes
-      # from the tag. A workflow_dispatch re-publish of an immutable tag thus
-      # gets current runner plumbing without rewriting the tag. On a tag push
-      # GITHUB_SHA is the tag commit, so this is a no-op.
-      - name: Use CI drivers from the workflow revision
-        run: git checkout "$GITHUB_SHA" -- .github/ci
-      # SIF-based self-hosted test run — mirrors pytest-matrix exactly. No
-      # setup-python (the bare Spartan node has no Python tool cache; that step
-      # failed "version not found for this OS"); no apt fd-install (fd is baked
-      # in the SIF). exec-in-sif.sh apptainer-execs the reused ci-cpu.sif and
-      # run-in-sif.sh layers THIS (tagged) checkout + [all,dev] into a writable
-      # target, then runs pytest. fail-loud on a missing SIF/shim.
-      - name: Run tests in the reused CI SIF (apptainer exec — deps layered, not on the bare runner)
-        run: bash .github/ci/exec-in-sif.sh run-in-sif.sh ${{ matrix.python-version }}
+          persist-credentials: false
+      - id: commit
+        name: The commit is a step of main itself, with this version and its notes
+        run: |
+          set -euo pipefail
+          commit=$(git rev-parse HEAD)
+          git rev-list --first-parent origin/main > "$RUNNER_TEMP/main.txt"
+          grep -qx "$commit" "$RUNNER_TEMP/main.txt" || { echo "::error::$TAG is not a step of main"; exit 1; }
+          python3 -I - "$TAG" <<'P'
+          import sys, tomllib
+          version = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]
+          sys.exit(None if "v" + version == sys.argv[1] else f"pyproject.toml says {version}")
+          P
+          mkdir "$RUNNER_TEMP/notes"
+          awk -v v="${TAG#v}" 'index($0, "## [" v "]") == 1 {p=1; next} p && /^## \[/ {exit} p' CHANGELOG.md > "$RUNNER_TEMP/notes/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes/notes.md" || { echo "::error::CHANGELOG.md says nothing about ${TAG#v}"; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Every needed check ran and is green for exactly these files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.commit.outputs.commit }}
+        run: |
+          python3 -I - <<'P'
+          import json, os, subprocess, sys
+
+          CLA = ".github/workflows/cla-required.yml"
+          NEEDED = [
+              "pytest-matrix / pytest-matrix-on-ubuntu-py3.11",
+              "pytest-matrix / pytest-matrix-on-ubuntu-py3.12",
+              "pytest-matrix / pytest-matrix-on-ubuntu-py3.13",
+              "import-smoke / import-smoke-on-ubuntu-py3-12",
+              "audit",
+              "sphinx",
+          ]
+          repo, commit = os.environ["GITHUB_REPOSITORY"], os.environ["COMMIT"]
+
+          def run(*command):
+              return subprocess.run(command, check=True, capture_output=True, text=True).stdout
+
+          def git(*command):
+              return run("git", *command).split()
+
+          def api(path, key=None):
+              pages = json.loads(run("gh", "api", "--paginate", "--slurp", f"repos/{repo}/{path}"))
+              return [item for page in pages for item in (page[key] if key else page)]
+
+          def own(end):
+              return (end["repo"] or {}).get("full_name") == repo
+
+          pulls = [p for p in api(f"commits/{commit}/pulls?per_page=100")
+                   if p["merged_at"] and p["merge_commit_sha"] == commit
+                   and p["base"]["ref"] == "main" and own(p["base"]) and own(p["head"])]
+          if len(pulls) != 1:
+              sys.exit(f"{len(pulls)} merged pull requests of this repository made {commit}, not one")
+          pull = pulls[0]
+          head, files = pull["head"]["sha"], git("rev-parse", commit + "^{tree}")
+          # After the merge a run no longer names its pull request, so no other one may have had this head.
+          same = [p["number"] for p in api("pulls?state=all&per_page=100") if p["head"]["sha"] == head]
+          if same != [pull["number"]]:
+              sys.exit(f"pull requests {same} share the tested commit {head}")
+          # Nor may this one have been moved to main from another branch after its checks.
+          if any(e["event"] == "base_ref_changed" for e in api(f"issues/{pull['number']}/events?per_page=100")):
+              sys.exit(f"pull request {pull['number']} was moved from one branch to another")
+          # The checks ran on head merged into main as it stood then: each such merge must give these files.
+          before = git("rev-list", "--first-parent", commit + "^1")
+          for base in before[:10]:
+              if git("merge-tree", "--write-tree", base, head) != files:
+                  sys.exit(f"tested on {base[:12]}, the files were not the ones of {commit}")
+
+          green, cla, bad = set(), False, []
+          for item in api(f"actions/runs?head_sha={head}&per_page=100", "workflow_runs"):
+              path = item["path"].split("@")[0]
+              if not own({"repo": item["head_repository"]}) or item["head_branch"] != pull["head"]["ref"]:
+                  continue
+              if item["event"] != ("pull_request_target" if path == CLA else "pull_request"):
+                  continue
+              if item["conclusion"] != "success":
+                  bad.append(f"{path}: {item['conclusion'] or item['status']}")
+              jobs = {j["name"] for j in api(f"actions/runs/{item['id']}/jobs?filter=latest&per_page=100", "jobs") if j["conclusion"] == "success"}
+              if path == CLA:
+                  cla = any(j.endswith("CLAssistant") for j in jobs)
+              else:
+                  green |= jobs
+          missing = [n for n in NEEDED if not any(g == n or g.endswith(" / " + n) for g in green)] + ([] if cla else ["CLA"])
+          print(f"pull request {pull['number']}, tested commit {head}, bases tried {len(before[:10])}, green jobs {len(green)}")
+          if bad or missing:
+              sys.exit(f"not green: {bad}; not run or skipped: {missing}")
+          P
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: notes
+          path: ${{ runner.temp }}/notes/
+          if-no-files-found: error
 
   build:
-    needs: [test, runner-admission]
-    runs-on: >-
-      ${{ needs.runner-admission.outputs.native_authorized == 'true'
-          && fromJSON('{"group":"Organization","labels":["self-hosted","Linux","X64","scitex-org-cpu"]}')
-          || fromJSON('["ubuntu-latest"]') }}
+    needs: prove
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
     outputs:
-      version: ${{ steps.ver.outputs.version }}
+      artifact: ${{ steps.keep.outputs.artifact-id }}
     steps:
-      - name: Resolve version
-        id: ver
-        run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            v="${GITHUB_REF#refs/tags/}"
-          else
-            v="${{ inputs.version }}"
-          fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
         with:
-          ref: ${{ steps.ver.outputs.version }}
+          ref: ${{ needs.prove.outputs.commit }}
           fetch-depth: 0
-      # CI drivers come from the workflow revision; the package source comes
-      # from the tag. A workflow_dispatch re-publish of an immutable tag thus
-      # gets current runner plumbing without rewriting the tag. On a tag push
-      # GITHUB_SHA is the tag commit, so this is a no-op.
-      - name: Use CI drivers from the workflow revision
-        run: git checkout "$GITHUB_SHA" -- .github/ci
-      # Build INSIDE the SIF (no setup-python on the bare Spartan node).
-      # build-in-sif.sh installs the `build` frontend into a writable --target
-      # inside the SIF, then `python -m build` → dist/. fail-loud on empty dist.
-      - name: Build wheel + sdist in the CI SIF (apptainer exec)
-        run: bash .github/ci/exec-in-sif.sh build-in-sif.sh 3.12
-      # upload-artifact is a JS action — runs fine on the self-hosted runner.
-      - uses: actions/upload-artifact@v4
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Build into an empty folder
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          python -m pip install --quiet build==1.6.1
+          python -m build --outdir "$RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: keep
         with:
           name: dist
-          path: dist/
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+
+  inspect:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: dist
+      - name: One wheel and one source archive, right name, version and parts
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -- *) > sums.txt
+          python3 -I - <<'P'
+          import email, os, pathlib, re, sys, tarfile, zipfile
+
+          def plain(name):
+              return re.sub(r"[-_.]+", "-", name).lower()
+
+          project, version = plain(os.environ["GITHUB_REPOSITORY"].split("/")[1]), os.environ["TAG"][1:]
+          files = sorted(p.name for p in pathlib.Path("dist").iterdir())
+          if len(files) != 2 or not files[0].endswith("-py3-none-any.whl") or not files[1].endswith(".tar.gz"):
+              sys.exit(f"unexpected files: {files}")
+          wheel, source = zipfile.ZipFile("dist/" + files[0]), tarfile.open("dist/" + files[1])
+          # Every entry is read exactly once: no name twice, also not by another spelling, and no links.
+          for names in (wheel.namelist(), source.getnames()):
+              clean = [n.removesuffix("/") for n in names]
+              if any(n != os.path.normpath(n) or n.startswith(("/", "..")) or re.search(r'[\\:*?"<>|\x00-\x1f]', n) for n in clean):
+                  sys.exit("an archive holds a name in an unusual spelling")
+              if len({n.casefold() for n in clean}) != len(clean):
+                  sys.exit("an archive holds one name twice")
+          if not all(m.isreg() or m.isdir() for m in source.getmembers()):
+              sys.exit("the source archive holds something else than files and folders")
+          wheel.extractall("scan/wheel")
+          source.extractall("scan/sdist", filter="data")
+          papers = [*pathlib.Path("scan/wheel").glob("*.dist-info/METADATA"), *pathlib.Path("scan/sdist").glob("*/PKG-INFO")]
+          if len(papers) != 2:
+              sys.exit(f"{len(papers)} metadata files, not 2")
+          for paper in papers:
+              data = email.message_from_string(paper.read_text(encoding="utf-8"))
+              if (plain(data["Name"]), data["Version"]) != (project, version):
+                  sys.exit(f"{paper} says {data['Name']} {data['Version']}, not {project} {version}")
+              for text in data.get_all("Requires-Dist") or []:
+                  name = plain(re.match(r"[A-Za-z0-9._-]+", text)[0])
+                  marker = text.partition(";")[2]
+                  # Only behind an extra that a user has to ask for, on no system and no Python by itself.
+                  if name in ("pymupdf", "fitz") and (not re.search(r"\bextra\s*==\s*[\"'][A-Za-z0-9]", marker) or re.search(r"\bor\b", marker)):
+                      sys.exit(f"needs {text}")
+          P
+      - name: No secret and no path of our machines
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 --output g.tar.gz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.0/gitleaks_8.30.0_linux_x64.tar.gz
+          echo "79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e  g.tar.gz" | sha256sum --check --strict
+          mkdir empty
+          tar -xzf g.tar.gz -C empty gitleaks
+          cd empty
+          # Only its own rules count, nothing that the archives bring along.
+          printf '[extend]\nuseDefault = true\n' > rules.toml
+          for part in sdist wheel; do
+            test ! -e "../scan/$part/.gitleaksignore"
+            ./gitleaks dir --redact --no-banner --config rules.toml --ignore-gitleaks-allow --max-archive-depth 8 "../scan/$part"
+          done
+          code=0
+          grep -rIlE '/home/[[:alnum:]_-]+/proj/' ../scan || code=$?
+          case $code in
+            0) echo "::error::The files above name a folder of our machines"; exit 1 ;;
+            1) echo "no path of our machines" ;;
+            *) echo "::error::The archives could not be read"; exit 1 ;;
+          esac
+      - id: sums
+        name: The sums of what was inspected
+        run: |
+          set -euo pipefail
+          test "$(wc -l < sums.txt)" = 2
+          (cd dist && sha256sum --check --strict ../sums.txt)
+          { echo "sums<<END"; cat sums.txt; echo "END"; } >> "$GITHUB_OUTPUT"
+          cat sums.txt >> "$GITHUB_STEP_SUMMARY"
+
+  install:
+    needs: [build, inspect]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: dist
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: The inspected wheel installs and imports
+        env:
+          SUMS: ${{ needs.inspect.outputs.sums }}
+        run: |
+          set -euo pipefail
+          test -n "$SUMS"
+          test "$(cd dist && sha256sum -- *)" = "$SUMS"
+          python -m venv new
+          new/bin/pip install --quiet twine==7.0.0
+          new/bin/twine check --strict dist/*
+          rm -r new
+          python -m venv new
+          new/bin/pip install --quiet dist/*.whl
+          new/bin/pip check
+          python -m zipfile -l dist/*.whl > list.txt
+          packages=$(sed -nE 's#^([A-Za-z0-9_]+)/__init__\.py .*#\1#p' list.txt)
+          test -n "$packages"
+          for package in $packages; do
+            new/bin/python -I -c 'import importlib, sys; print("imports", importlib.import_module(sys.argv[1]).__name__)' "$package"
+          done
 
   publish:
-    needs: [build, runner-admission]
-    runs-on: >-
-      ${{ needs.runner-admission.outputs.native_authorized == 'true'
-          && fromJSON('{"group":"Organization","labels":["self-hosted","Linux","X64","scitex-org-cpu"]}')
-          || fromJSON('["ubuntu-latest"]') }}
+    needs: [prove, build, inspect, install]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     environment:
       name: pypi
-      url: https://pypi.org/p/crossref-local
-    # id-token: write is what populates ACTIONS_ID_TOKEN_REQUEST_{TOKEN,URL},
-    # which publish-in-sif.sh uses to mint the OIDC JWT. Keep it.
     permissions:
+      contents: read
       id-token: write
     steps:
-      # Need the repo checked out so .github/ci/exec-in-sif.sh +
-      # publish-in-sif.sh are on disk (the build job uploaded only dist/).
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
-          name: dist
+          artifact-ids: ${{ needs.build.outputs.artifact }}
           path: dist
-      # Manual OIDC trusted publishing INSIDE the SIF — pypa/gh-action-pypi-
-      # publish is a Docker action and the Spartan compute nodes have no Docker.
-      # publish-in-sif.sh: GitHub OIDC JWT (audience=pypi) → PyPI mint-token →
-      # twine upload dist/*. apptainer exec (no --cleanenv) passes the
-      # ACTIONS_ID_TOKEN_REQUEST_* env vars into the SIF. fail-loud at each step.
-      - name: Publish to PyPI via manual OIDC trusted publishing in the SIF
-        run: bash .github/ci/exec-in-sif.sh publish-in-sif.sh 3.12
+      - name: The inspected files, all of them and no others, and the tag has not moved
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMS: ${{ needs.inspect.outputs.sums }}
+          COMMIT: ${{ needs.prove.outputs.commit }}
+        run: |
+          set -euo pipefail
+          test -n "$SUMS"
+          test -n "$COMMIT"
+          test "$(cd dist && sha256sum -- *)" = "$SUMS"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" = "$COMMIT"
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+        with:
+          packages-dir: dist/
 
-  release:
-    needs: [build, publish, runner-admission]
-    runs-on: >-
-      ${{ needs.runner-admission.outputs.native_authorized == 'true'
-          && fromJSON('{"group":"Organization","labels":["self-hosted","Linux","X64","scitex-org-cpu"]}')
-          || fromJSON('["ubuntu-latest"]') }}
+  github-release:
+    needs: [prove, build, inspect, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
-          ref: ${{ needs.build.outputs.version }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist
+          artifact-ids: ${{ needs.build.outputs.artifact }}
           path: dist
-      - name: Extract release notes from CHANGELOG.md
-        run: |
-          VERSION="${{ needs.build.outputs.version }}"
-          VERSION="${VERSION#v}"
-          awk -v v="$VERSION" '
-            $0 ~ "^## \\[" v "\\]" {p=1; next}
-            p && /^## \[/ {exit}
-            p
-          ' CHANGELOG.md > release-notes.md || true
-          if [ ! -s release-notes.md ]; then
-            echo "Release v${VERSION}. See CHANGELOG.md for details." > release-notes.md
-          fi
-      - name: Create GitHub Release
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: notes
+          path: notes
+      - name: The same files, the same commit, then the page of the release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SUMS: ${{ needs.inspect.outputs.sums }}
+          COMMIT: ${{ needs.prove.outputs.commit }}
         run: |
-          gh release create "${{ needs.build.outputs.version }}" \
-            --title "${{ needs.build.outputs.version }}" \
-            --notes-file release-notes.md \
-            dist/*
+          set -euo pipefail
+          test -n "$SUMS"
+          test -n "$COMMIT"
+          test "$(cd dist && sha256sum -- *)" = "$SUMS"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" = "$COMMIT"
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes/notes.md dist/*

@@ -1,4 +1,3 @@
-# Timestamp: "2026-01-16 08:40:32 (ywatanabe)"
 # File: examples/02_demo_mcp.org
 
 * CrossRef Local MCP Server + Claude Code Demo
