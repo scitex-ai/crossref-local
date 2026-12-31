@@ -684,3 +684,9 @@ _.venv/
 
 # Sphinx build cache contains local paths.
 /src/crossref_local/_sphinx_html/.doctrees/
+
+# Font binaries copied into the HTML by Sphinx themes.
+*.woff*
+*.ttf
+*.eot
+*.otf

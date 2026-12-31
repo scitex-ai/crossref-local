@@ -110,7 +110,16 @@ Repository = "https://github.com/ywatanabe1989/crossref-local"
 Issues = "https://github.com/ywatanabe1989/crossref-local/issues"
 
 [tool.hatch.build]
-exclude = ["/.dev", "/.worktrees", "/GITIGNORED", "/src/crossref_local/_sphinx_html/.doctrees"]
+exclude = [
+    "/.dev",
+    "/.worktrees",
+    "/GITIGNORED",
+    "/src/crossref_local/_sphinx_html/.doctrees",
+    "**/*.woff*",
+    "**/*.ttf",
+    "**/*.eot",
+    "**/*.otf",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/crossref_local"]
