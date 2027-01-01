@@ -32,6 +32,7 @@ CROSS_PACKAGE_IMPORTS = [
     "scitex_dev.store",
     # The bulk loader builds the store's own tables and indexes from it.
     "scitex_dev.store._dialect",
+    "scitex_dev.store._local",
     # SciTeX logging tier (PS-220); used by _cli/completion.py.
     "scitex_logging",
 ]

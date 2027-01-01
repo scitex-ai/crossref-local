@@ -135,6 +135,7 @@ from . import cache
 
 # Jobs module (public)
 from . import jobs
+from ._core.sample import fetch_sample
 
 # Apply @supports_return_as decorator to key API functions
 try:
@@ -165,6 +166,7 @@ __all__ = [
     "search",
     "count",
     "find_by_title",
+    "fetch_sample",
     "get",
     "get_many",
     "exists",
