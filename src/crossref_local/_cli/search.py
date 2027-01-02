@@ -7,7 +7,6 @@ from typing import Optional
 
 import click
 from rich.console import Console
-from scitex_dev.store import StoreTargetError
 
 from .. import get, search
 from .._core.export import save as _save
@@ -15,10 +14,6 @@ from .._core.export import save as _save
 console = Console()
 
 CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
-_STORE_UNAVAILABLE = (
-    "Cannot open the PostgreSQL store. Check SCITEX_STORE_DSN and "
-    "that the server is running. To try the sample, run 'crossref-local fetch-sample'."
-)
 
 
 def _strip_xml_tags(text: str) -> str:
@@ -103,8 +98,6 @@ def search_cmd(
             year_from=year_from,
             year_to=year_to,
         )
-    except StoreTargetError:
-        raise click.ClickException(_STORE_UNAVAILABLE) from None
     except ConnectionError as e:
         click.secho(f"Error: {e}", fg="red", err=True)
         sys.exit(1)
@@ -197,8 +190,6 @@ def search_by_doi_cmd(
     """
     try:
         work = get(doi)
-    except StoreTargetError:
-        raise click.ClickException(_STORE_UNAVAILABLE) from None
     except ConnectionError as e:
         click.echo(f"Error: {e}", err=True)
         click.echo("\nRun 'crossref-local status' to check configuration.", err=True)

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import socket
+import subprocess
+import sys
 import threading
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -177,6 +179,21 @@ def test_remote_client_info_includes_api_url_in_result(api_server):
     result = client.info()
     # Assert
     assert result["api_url"] == base_url
+
+
+def test_status_does_not_repeat_legacy_relay_database_address(api_server):
+    # Arrange
+    base_url, table = api_server
+    table.set("GET", "/health", {"status": "healthy", "store": "legacy-db.example.invalid"})
+    table.set("GET", "/info", {"total_papers": 1})
+    # Act
+    result = subprocess.check_output(
+        [sys.executable, "-m", "crossref_local", "--api-url", base_url, "show-status", "--json"],
+        text=True,
+        timeout=15,
+    )
+    # Assert
+    assert json.loads(result)["store"] == "remote Crossref store"
 
 
 # ---------- search ----------

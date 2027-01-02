@@ -3,6 +3,9 @@
 import time
 from typing import Optional
 
+from psycopg import OperationalError
+from scitex_dev.store import StoreTargetError
+
 try:
     from fastapi import APIRouter, Query, HTTPException
 except ImportError as _exc:  # optional capability
@@ -74,6 +77,8 @@ def search_works(
         results = fts.search(
             q, limit=limit, offset=offset, year_from=year_from, year_to=year_to
         )
+    except (StoreTargetError, OperationalError):
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Search error: {e}")
 

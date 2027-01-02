@@ -8,8 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.10.2] - 2027-01-02
 
 - Start with the real-data sample using the instructions at the top of the README.
-- Search and DOI lookup explain how to proceed when PostgreSQL cannot be reached,
-  without printing the connection details.
+- Database errors explain how to proceed without exposing connection settings.
+  CLI and HTTP status identify the collection without showing the database host.
 
 ## [0.10.1] - 2027-01-02
 
