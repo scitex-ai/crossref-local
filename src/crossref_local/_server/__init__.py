@@ -11,15 +11,20 @@ Modular server structure:
 
 import os
 
+from psycopg import OperationalError
+from scitex_dev.store import StoreTargetError
+
 try:
     from fastapi import FastAPI
     from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.responses import JSONResponse
 except ImportError as _exc:  # optional capability
     raise ImportError(
         "This feature needs the optional extra: pip install 'crossref-local[api]'"
     ) from _exc
 
 from .. import __version__
+from .._core.store import public_database_error
 from .middleware import UserContextMiddleware
 from .routes_works import router as works_router
 from .routes_citations import router as citations_router
@@ -32,6 +37,13 @@ app = FastAPI(
     description="Fast full-text search across 167M+ scholarly works",
     version=__version__,
 )
+
+
+@app.exception_handler(StoreTargetError)
+@app.exception_handler(OperationalError)
+async def database_unavailable(_request, exc):
+    return JSONResponse(status_code=503, content={"detail": public_database_error(exc)})
+
 
 # Middleware
 app.add_middleware(UserContextMiddleware)
@@ -81,13 +93,12 @@ def health():
     """Health check endpoint.
 
     Reports the store this host reads under ``store``. That value is a
-    credential-free description, never the connection string: a DSN can
-    carry a password and this response is public.
+    public collection name without connection details.
 
     ``store_available`` only resolves the target — it opens no connection
     — so a probe of this endpoint stays O(1) no matter how far away the
     store is. A target that resolves but refuses the connection surfaces
-    at first real use, naming the address and the reason.
+    at first real use.
     """
     from .._core.config import Config, store_available
 

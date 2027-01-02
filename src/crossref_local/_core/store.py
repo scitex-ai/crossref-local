@@ -38,6 +38,7 @@ from __future__ import annotations
 import socket as _socket
 import threading as _threading
 
+from psycopg import OperationalError
 from scitex_dev.store import (
     FieldKind,
     FieldPolicy,
@@ -46,6 +47,7 @@ from scitex_dev.store import (
     Schema,
     Store,
     StoreTarget,
+    StoreTargetError,
     WriterPolicy,
     host_store,
 )
@@ -380,7 +382,32 @@ def target_for(name: str) -> StoreTarget:
     this host's own PostgreSQL. No DSN is constructed here, and none is
     hardcoded anywhere in this package or its tests.
     """
-    return host_store(pkg=PKG, name=name)
+    return private_store_open(host_store, pkg=PKG, name=name)
+
+
+STORE_UNAVAILABLE = (
+    "Cannot open the PostgreSQL store. Check SCITEX_STORE_DSN and "
+    "that the server is running. To try the sample, run 'crossref-local fetch-sample'."
+)
+
+
+def public_database_error(error: Exception) -> str:
+    """Render database failures without backend connection details."""
+    if isinstance(error, StoreTargetError):
+        return STORE_UNAVAILABLE
+    if isinstance(error, OperationalError):
+        return "PostgreSQL operation failed. Check the database connection and retry."
+    return str(error)
+
+
+def private_store_open(open_connection, *args, **kwargs):
+    """Replace connection failures before callers or logs can expose them."""
+    try:
+        return open_connection(*args, **kwargs)
+    except (StoreTargetError, OperationalError):
+        # Leave the handler before raising so the original is absent from the chain.
+        pass
+    raise StoreTargetError(STORE_UNAVAILABLE)
 
 
 def _open(name: str) -> Store:
@@ -390,7 +417,8 @@ def _open(name: str) -> Store:
         _local.stores = cache
     store = cache.get(name)
     if store is None:
-        store = Store(
+        store = private_store_open(
+            Store,
             target_for(name),
             _SCHEMAS[name],
             node=node_id(),

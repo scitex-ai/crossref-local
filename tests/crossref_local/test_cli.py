@@ -1,6 +1,10 @@
 """Tests for crossref_local.cli module."""
 
 import json
+import os
+import subprocess
+import sys
+from urllib.parse import urlencode
 
 import pytest
 from click.testing import CliRunner
@@ -14,6 +18,83 @@ from crossref_local.cli import cli
 def runner():
     """Create CLI test runner."""
     return CliRunner()
+
+
+@pytest.mark.parametrize(
+    "args", [["search", "Gaia BH3"], ["search-by-doi", "10.1234/test"]]
+)
+def test_search_cli_unavailable_store_explains_sample(tmp_path, args):
+    # Arrange
+    query = urlencode({"host": str(tmp_path / "store.example.invalid")})
+    dsn = f"postgresql://postgres:invented-test-password@/crossref_sample?{query}"
+    env = dict(
+        os.environ,
+        SCITEX_SCHOLAR_CROSSREF_MODE="db",
+        SCITEX_STORE_DSN=dsn,
+        XDG_RUNTIME_DIR=str(tmp_path),
+    )
+    # Act
+    result = subprocess.run(
+        [sys.executable, "-m", "crossref_local", *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    # Assert
+    assert (result.returncode, result.stderr.strip()) == (
+        1,
+        "Error: Cannot open the PostgreSQL store. Check SCITEX_STORE_DSN and "
+        "that the server is running. To try the sample, run 'crossref-local fetch-sample'.",
+    )
+
+
+@pytest.mark.parametrize(
+    ("args", "expected_status", "message"),
+    [
+        (["check-citations", "--doi", "10.1234/test"], 1, "Cannot open"),
+        (["show-status"], 0, "crossref_local/works"),
+        (["show-status", "--json"], 1, "Cannot open"),
+        (["update-db", "--dry-run"], 1, "Cannot open"),
+        (["sync-stats", "--yes"], 1, "Cannot open"),
+        (["sync-stats", "--dry-run"], 0, "unavailable"),
+        (["mcp", "doctor"], 1, "Cannot open"),
+        (["db", "status", "--dsn", "{dsn}"], 2, "Cannot connect"),
+        (["db", "merge", ".", "--dry-run", "--dsn", "{dsn}"], 2, "shared store"),
+        (["db", "build-index", "--dry-run", "--dsn", "{dsn}"], 2, "Cannot connect"),
+    ],
+)
+def test_diagnostics_keep_database_connection_settings_private(
+    tmp_path, args, expected_status, message
+):
+    # Arrange
+    host = "store.example.invalid"
+    password = "invented-diagnostic-test-password"
+    query = urlencode({"host": str(tmp_path / host)})
+    dsn = f"postgresql://postgres@/crossref_sample?port=5433&{query}&password={password}"
+    env = dict(
+        os.environ,
+        SCITEX_SCHOLAR_CROSSREF_MODE="db",
+        SCITEX_STORE_DSN=dsn,
+        XDG_RUNTIME_DIR=str(tmp_path),
+    )
+    command = [sys.executable, "-m", "crossref_local"]
+    command.extend(arg.format(dsn=dsn) for arg in args)
+    # Act
+    result = subprocess.run(
+        command,
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    # Assert
+    output = result.stdout + result.stderr
+    exposed = [value for value in (host, password, dsn, "Traceback") if value in output]
+    assert (result.returncode, message in output, exposed) == (expected_status, True, [])
 
 
 # ---------- --help / --version surface ----------

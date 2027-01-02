@@ -90,6 +90,7 @@ except ImportError:  # pragma: no cover — old scitex-dev without help_spec
 def update_db_cmd(since, dry_run, yes, quiet):
     """Incrementally update the local corpus from the CrossRef API."""
     from .. import update as _update
+    from .._core.store import public_database_error
 
     if not dry_run and not yes:
         click.secho(
@@ -104,7 +105,7 @@ def update_db_cmd(since, dry_run, yes, quiet):
     try:
         stats = _update(since=since, dry_run=dry_run)
     except Exception as e:
-        click.secho(f"Error: {e}", fg="red", err=True)
+        click.secho(f"Error: {public_database_error(e)}", fg="red", err=True)
         sys.exit(1)
 
     upserted = stats.get("records_upserted", 0)

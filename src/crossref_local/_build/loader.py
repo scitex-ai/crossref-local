@@ -33,7 +33,7 @@ from .schema import (
 )
 from .space import SpaceGuard
 from .status import summarize
-from .target import BuildRefusedError, check_dsn, connect, describe, open_target
+from .target import CORPUS_TARGET, BuildRefusedError, check_dsn, connect, open_target
 
 __all__ = ["DEFAULT_SOURCE", "DEFAULT_WORKERS", "build_corpus", "plan_build"]
 
@@ -80,7 +80,7 @@ def plan_build(
     _check_date(cutoff)
     found = _find_parts(Path(folder), expect_parts)
     return {
-        "target": describe(dsn),
+        "target": CORPUS_TARGET,
         "cutoff": cutoff,
         "parts": len(found),
         "compressed_gb": round(sum(found.values()) / 10**9, 3),
@@ -298,7 +298,7 @@ def build_corpus(
         guard = SpaceGuard(conn, min_free_gb, disk_path)
         guard.check()
         if not tables_exist(conn, [META]):
-            say(f"new corpus in {describe(dsn)}")
+            say(f"new corpus in {CORPUS_TARGET}")
             create_load_tables(conn)
             write_meta(conn, {"load_started": datetime.now(timezone.utc).isoformat()})
         _register(
@@ -331,7 +331,7 @@ def build_corpus(
                 )
         if index and summarize(conn)["state"] == "loaded":
             run_steps(conn, dsn, guard, workers=workers, memory=memory, say=say)
-        return {"target": describe(dsn), **summarize(conn)}
+        return {"target": CORPUS_TARGET, **summarize(conn)}
     finally:
         conn.close()
 

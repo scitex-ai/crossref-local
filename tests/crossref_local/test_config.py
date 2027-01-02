@@ -19,6 +19,7 @@ credential.
 import os
 
 import pytest
+from scitex_dev.store import StoreTargetError
 
 from crossref_local._core.config import (
     DEFAULT_API_URL,
@@ -79,6 +80,22 @@ def test_store_available_is_true_when_a_target_resolves(store_env, clean_config)
     available = store_available()
     # Assert
     assert available is True
+
+
+def test_invalid_store_target_drops_original_connection_error(configured_store_dsn):
+    # Arrange
+    from crossref_local._core.store import target_for
+
+    setting = "host=private.example.invalid password=invented-invalid-test-value"
+    observed = None
+    # Act
+    with configured_store_dsn(setting):
+        try:
+            target_for("works")
+        except StoreTargetError as error:
+            observed = (error.__cause__, error.__context__, setting in str(error))
+    # Assert
+    assert observed == (None, None, False)
 
 
 # ---------- Config.describe_store() ----------

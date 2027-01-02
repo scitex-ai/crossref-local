@@ -78,6 +78,7 @@ def sync_stats_cmd(as_json, dry_run, yes):
     import json as json_module
 
     from .._core.stats import refresh_stats
+    from .._core.store import public_database_error
 
     if dry_run:
         # Report the CURRENT state — cache only, no counting, no writes.
@@ -86,7 +87,7 @@ def sync_stats_cmd(as_json, dry_run, yes):
         try:
             counts = get_counts()
         except Exception as e:
-            click.secho(f"Error: {e}", fg="red", err=True)
+            click.secho(f"Error: {public_database_error(e)}", fg="red", err=True)
             sys.exit(1)
         if as_json:
             click.echo(json_module.dumps(counts, indent=2))
@@ -117,7 +118,7 @@ def sync_stats_cmd(as_json, dry_run, yes):
         counts = refresh_stats()
     except Exception as e:
         click.secho(
-            f"Error: could not refresh stats ({e}). "
+            f"Error: could not refresh stats ({public_database_error(e)}). "
             "Is the store reachable and writable?",
             fg="red",
             err=True,

@@ -45,7 +45,7 @@ from .schema import (
 )
 from .space import SpaceGuard
 from .status import summarize
-from .target import BuildRefusedError, check_dsn, describe, open_target
+from .target import CORPUS_TARGET, BuildRefusedError, check_dsn, open_target
 
 __all__ = ["merge_days", "plan_merge"]
 
@@ -97,13 +97,13 @@ def _gaps(first: date, days: set[date], done: set[date]) -> list[date]:
 def _check_corpus(conn: Any, dsn: str) -> dict[str, Any]:
     if not tables_exist(conn, [META]):
         raise BuildRefusedError(
-            f"{describe(dsn)} holds no bulk-loaded corpus. Make one with "
+            f"{CORPUS_TARGET} holds no bulk-loaded corpus. Make one with "
             "`crossref-local db build`."
         )
     summary = summarize(conn)
     if summary["state"] != "complete":
         raise BuildRefusedError(
-            f"The load of {describe(dsn)} is not finished ({summary['state']}). "
+            f"The load of {CORPUS_TARGET} is not finished ({summary['state']}). "
             "Finish `crossref-local db build` first."
         )
     return summary
@@ -354,7 +354,7 @@ def merge_days(
                 known = _known_days(conn)
                 done = {d for d, (status, _) in known.items() if status == "done"}
                 return {
-                    "target": describe(dsn),
+                    "target": CORPUS_TARGET,
                     "last_sync_date": recorded,
                     "to_merge": [d.isoformat() for d in to_do],
                     "missing_days": _names(
@@ -412,7 +412,7 @@ def merge_days(
                     say(f"counting, then moving the sync date to {last}")
                     _record_date(stores, last)
             return {
-                "target": describe(dsn),
+                "target": CORPUS_TARGET,
                 "state": state,
                 "last_sync_date": get_last_sync_date(stores["sync_state"]),
                 "files_merged": len(chosen) - len(set(failed) & set(chosen)),

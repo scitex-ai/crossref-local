@@ -1,5 +1,7 @@
 """Tests for crossref_local.server module (FastAPI HTTP server)."""
 
+from urllib.parse import urlencode
+
 import pytest
 
 # PA-303: fastapi is in [api]/[dev] extras, not [project] dependencies
@@ -97,6 +99,26 @@ def test_root_endpoint_endpoints_dict_lists_info(client):
     endpoints = client.get("/").json()["endpoints"]
     # Assert
     assert "info" in endpoints
+
+
+@pytest.mark.parametrize(
+    ("route", "status"),
+    [("/health", 200), ("/info", 503), ("/works?q=Gaia", 503), ("/titles?title=Gaia", 503)],
+)
+def test_http_hides_database_connection_settings(
+    client, configured_store_dsn, tmp_path, route, status
+):
+    # Arrange
+    hostname = "web-store.example.invalid"
+    password = "invented-http-test-password"
+    query = urlencode({"host": str(tmp_path / hostname)})
+    dsn = f"postgresql://postgres:{password}@/crossref_sample?{query}"
+    # Act
+    with configured_store_dsn(dsn):
+        response = client.get(route)
+    # Assert
+    exposed = [value for value in (hostname, password, dsn) if value in response.text]
+    assert (response.status_code, exposed) == (status, [])
 
 
 # ---------- /health ----------
