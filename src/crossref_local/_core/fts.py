@@ -184,7 +184,7 @@ def _same_title(store: "Store", query: str, years: dict) -> "List[Row]":
     cost a second text search for every search.
     """
     import psycopg
-    from scitex_dev.store import is_in
+    from scitex_dev.store import StoreTargetError, is_in
 
     from .titles import _dois_from_index, _key
 
@@ -192,9 +192,9 @@ def _same_title(store: "Store", query: str, years: dict) -> "List[Row]":
         return []
     try:
         dois = _dois_from_index(query, _TITLES_FIRST)
-    except psycopg.Error as exc:
+    except (StoreTargetError, psycopg.Error) as exc:
         # The order is a help, the results are the answer: do not lose them.
-        _logger.warning("Exact titles are not listed first: %s", exc)
+        _logger.warning("Exact titles are not listed first (%s).", type(exc).__name__)
         return []
     if not dois:
         return []

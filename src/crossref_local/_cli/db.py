@@ -72,6 +72,7 @@ def _run(action, *args, **kwargs) -> dict:
     import psycopg
 
     from .._build import BuildRefusedError, OutOfSpaceError
+    from .._core.store import public_database_error
 
     def stop(_signal, _frame):
         raise KeyboardInterrupt
@@ -89,7 +90,8 @@ def _run(action, *args, **kwargs) -> dict:
         click.secho("Stopped. Run the same command to continue.", fg="red", err=True)
         sys.exit(_EXIT_STOPPED)
     except (psycopg.Error, OSError, RuntimeError) as exc:
-        click.secho(f"Error: {type(exc).__name__}: {exc}", fg="red", err=True)
+        message = public_database_error(exc)
+        click.secho(f"Error: {type(exc).__name__}: {message}", fg="red", err=True)
         sys.exit(_EXIT_STOPPED)
     finally:
         signal.signal(signal.SIGTERM, previous)

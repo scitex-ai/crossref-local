@@ -3,8 +3,11 @@
 import sys
 
 import click
+from psycopg import OperationalError
+from scitex_dev.store import StoreTargetError
 
 from .. import __version__, info
+from .._core.store import public_database_error
 
 
 
@@ -31,6 +34,13 @@ class AliasedGroup(click.Group):
         """Resolve aliases to actual commands."""
         cmd_name = self._aliases.get(cmd_name, cmd_name)
         return super().get_command(ctx, cmd_name)
+
+    def invoke(self, ctx):
+        try:
+            return super().invoke(ctx)
+        except (StoreTargetError, OperationalError) as exc:
+            message = public_database_error(exc)
+        raise click.ClickException(message)
 
     def format_commands(self, ctx, formatter):
         """Format commands with aliases shown inline."""
@@ -183,9 +193,11 @@ def show_status(as_json):
     if as_json:
         try:
             status_info = info()
-        except (FileNotFoundError, ConnectionError, OSError) as e:
+        except (OSError, StoreTargetError, OperationalError) as e:
             click.echo(
-                json_module.dumps({"status": "error", "error": str(e)}, indent=2)
+                json_module.dumps(
+                    {"status": "error", "error": public_database_error(e)}, indent=2
+                )
             )
             sys.exit(1)
         click.echo(json_module.dumps(status_info, indent=2))
@@ -293,7 +305,7 @@ def show_status(as_json):
         try:
             _echo_counts(info())
         except Exception as e:
-            click.secho(f"Error: {e}", fg="red", err=True)
+            click.secho(f"Error: {public_database_error(e)}", fg="red", err=True)
 
 
 # Register MCP subcommand group

@@ -5,7 +5,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>crossref_local._core.api &mdash; CrossRef Local v0.10.1</title>
+  <title>crossref_local._core.api &mdash; CrossRef Local v0.10.2</title>
       <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../../../_static/copybutton.css?v=76b2166b" />
@@ -15,7 +15,7 @@
   
       <script src="../../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../../_static/documentation_options.js?v=261ea15a"></script>
+      <script src="../../../_static/documentation_options.js?v=11e62b30"></script>
       <script src="../../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../../_static/clipboard.min.js?v=a7894cd8"></script>
@@ -558,7 +558,8 @@
             <span class="s2">"mode"</span><span class="p">:</span> <span class="s2">"http"</span><span class="p">,</span>
             <span class="s2">"status"</span><span class="p">:</span> <span class="s2">"ok"</span> <span class="k">if</span> <span class="n">health</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"status"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"healthy"</span> <span class="k">else</span> <span class="s2">"degraded"</span><span class="p">,</span>
             <span class="s2">"api_url"</span><span class="p">:</span> <span class="n">client</span><span class="o">.</span><span class="n">base_url</span><span class="p">,</span>
-            <span class="s2">"store"</span><span class="p">:</span> <span class="n">health</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"store"</span><span class="p">,</span> <span class="s2">"unknown"</span><span class="p">),</span>
+            <span class="c1"># Older relays put the database address in this field.</span>
+            <span class="s2">"store"</span><span class="p">:</span> <span class="s2">"remote Crossref store"</span> <span class="k">if</span> <span class="n">health</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"store"</span><span class="p">)</span> <span class="k">else</span> <span class="s2">"unknown"</span><span class="p">,</span>
         <span class="p">}</span>
         <span class="c1"># Try /info with short timeout for counts</span>
         <span class="n">old_timeout</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">timeout</span>

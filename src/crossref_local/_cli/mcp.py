@@ -168,6 +168,8 @@ def mcp_doctor():
 
     click.echo()
 
+    from .._core.store import public_database_error
+
     # Check database
     click.echo("Database:")
     try:
@@ -176,7 +178,7 @@ def mcp_doctor():
         click.echo(f"       Works: {db_info.get('works', 0):,}")
         click.echo(f"       FTS indexed: {db_info.get('fts_indexed', 0):,}")
     except Exception as e:
-        click.echo(f"  [FAIL] Database error: {e}")
+        click.echo(f"  [FAIL] Database error: {public_database_error(e)}")
         sys.exit(1)
 
     click.echo()

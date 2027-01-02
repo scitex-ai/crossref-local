@@ -47,7 +47,7 @@ from crossref_local._build import (  # noqa: E402
     finish_corpus,
 )
 from crossref_local._build.space import SpaceGuard  # noqa: E402
-from crossref_local._build.target import check_dsn, connect, describe  # noqa: E402
+from crossref_local._build.target import check_dsn, connect  # noqa: E402
 from crossref_local._core.normalize import TEXT_MAX_BYTES  # noqa: E402
 from crossref_local.cli import cli  # noqa: E402
 
@@ -97,18 +97,20 @@ def test_the_server_of_the_shared_store_is_refused_on_any_port(store_dsn):
 @pytest.mark.parametrize(
     "connection",
     [
-        "host=db port=5433 dbname=corpus user=example password={}",
-        "postgresql://example:{}@db:5433/corpus",
-        "postgresql://db:5433/corpus?password={}",
+        "postgresql://example:{}@catalog-db.example.invalid:55432/corpus",
+        "postgresql://catalog-db.example.invalid:55432/corpus?password={}",
     ],
 )
-def test_connection_description_shows_only_the_target(connection):
+def test_shared_store_refusal_hides_connection_details(connection):
     # Arrange
     dsn = connection.format("synthetic-marker")
     # Act
-    description = describe(dsn)
+    refusal = _refusal(check_dsn, dsn)
     # Assert
-    assert description == "db:5433/corpus"
+    assert not any(
+        value in str(refusal)
+        for value in ("catalog-db.example.invalid", "synthetic-marker", "postgresql://")
+    )
 
 
 def _refusal(action, dsn, **options):

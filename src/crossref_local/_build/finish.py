@@ -33,7 +33,7 @@ from .schema import (
 )
 from .space import SpaceGuard
 from .status import summarize
-from .target import BuildRefusedError, check_dsn, describe, open_target
+from .target import CORPUS_TARGET, BuildRefusedError, check_dsn, open_target
 
 __all__ = ["finish_corpus", "open_stores", "remove_duplicates", "run_steps"]
 
@@ -300,7 +300,7 @@ def finish_corpus(
     conn = open_target(dsn)
     try:
         if not tables_exist(conn, [META]):
-            raise BuildRefusedError(f"{describe(dsn)} holds no bulk-loaded corpus.")
+            raise BuildRefusedError(f"{CORPUS_TARGET} holds no bulk-loaded corpus.")
         guard = SpaceGuard(conn, min_free_gb, disk_path)
         summary = summarize(conn)
         if summary["state"] in ("partial", "failed"):
@@ -318,7 +318,7 @@ def finish_corpus(
                 memory=memory,
                 say=progress or (lambda _line: None),
             )
-        return {"target": describe(dsn), **summarize(conn)}
+        return {"target": CORPUS_TARGET, **summarize(conn)}
     finally:
         conn.close()
 

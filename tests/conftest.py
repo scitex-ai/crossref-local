@@ -315,6 +315,21 @@ def _restore_store_dsn(previous):
         os.environ[STORE_DSN_ENV] = previous
 
 
+@pytest.fixture
+def configured_store_dsn():
+    """Use a supplied DSN for a real connection attempt and restore the environment."""
+    @contextlib.contextmanager
+    def apply(dsn):
+        previous = os.environ.get(STORE_DSN_ENV)
+        os.environ[STORE_DSN_ENV] = dsn
+        try:
+            yield
+        finally:
+            _restore_store_dsn(previous)
+
+    return apply
+
+
 def pytest_unconfigure(config):
     """Drop the throwaway schema (and any private cluster) after the run."""
     with contextlib.suppress(Exception):

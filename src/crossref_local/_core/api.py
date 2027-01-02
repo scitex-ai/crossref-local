@@ -353,7 +353,8 @@ def info() -> dict:
             "mode": "http",
             "status": "ok" if health.get("status") == "healthy" else "degraded",
             "api_url": client.base_url,
-            "store": health.get("store", "unknown"),
+            # Older relays put the database address in this field.
+            "store": "remote Crossref store" if health.get("store") else "unknown",
         }
         # Try /info with short timeout for counts
         old_timeout = client.timeout

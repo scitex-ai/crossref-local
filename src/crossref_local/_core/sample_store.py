@@ -214,11 +214,11 @@ def prepare_sample(folder: Path) -> Path:
             tmp = folder / ".sample.json.tmp"
             tmp.write_text(json.dumps(metadata, indent=2) + "\n")
             tmp.replace(folder / _READY)
-        except psycopg.Error as exc:
+        except psycopg.Error:
             with suppress(sample.SampleError):
                 _run(pg_ctl, "-D", pgdata, "-m", "fast", "stop")
             raise sample.SampleError(
-                f"Could not load the local PostgreSQL sample: {exc}"
+                "Could not load the local PostgreSQL sample. Check that the database is running."
             ) from None
         except BaseException:
             with suppress(sample.SampleError):

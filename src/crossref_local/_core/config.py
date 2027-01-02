@@ -42,9 +42,8 @@ def store_available() -> bool:
     Resolution only — this does NOT open a connection. A reachability
     probe here would make every ``get_mode()`` call pay for a round trip,
     and mode selection is asked on almost every entry point. A target that
-    resolves but refuses the connection surfaces as the store's own error
-    at first use, which names the address and the reason; guessing at it
-    from a boolean here would not.
+    resolves but refuses the connection surfaces as a connection error
+    at first use.
     """
     from .store import target_for
 
@@ -149,19 +148,16 @@ class Config:
     def describe_store(cls) -> str:
         """A human-readable name for the store this host would read.
 
-        Used by ``info()`` and ``/health`` in place of the database path
-        those responses used to carry. Never the DSN: a DSN can hold a
-        password, and these values are printed to terminals and returned
-        over HTTP to clients.
+        Used by ``info()`` and ``/health``. These public diagnostics identify
+        the collection without showing the database endpoint.
         """
         from .store import PKG, target_for
 
         try:
-            target = target_for("works")
+            target_for("works")
         except Exception as exc:
             return f"unresolved ({type(exc).__name__})"
-        describe = getattr(target, "describe", None)
-        return describe() if callable(describe) else f"{PKG}/works"
+        return f"{PKG}/works"
 
     @classmethod
     def reset(cls) -> None:

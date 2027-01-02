@@ -17,7 +17,7 @@ from .schema import (
     tables_exist,
     works_table,
 )
-from .target import BuildRefusedError, check_dsn, connect, describe
+from .target import CORPUS_TARGET, BuildRefusedError, check_dsn, connect
 
 __all__ = ["corpus_status", "sizes", "summarize"]
 
@@ -150,13 +150,13 @@ def corpus_status(dsn: str | None) -> dict[str, Any]:
     conn = connect(dsn, name="crossref-local db status")
     try:
         if not tables_exist(conn, [META]):
-            raise BuildRefusedError(f"{describe(dsn)} holds no bulk-loaded corpus.")
+            raise BuildRefusedError(f"{CORPUS_TARGET} holds no bulk-loaded corpus.")
         summary = summarize(conn)
         steps = conn.execute(
             f"SELECT step, seconds, detail FROM {STEPS} ORDER BY finished_at"
         ).fetchall()
         return {
-            "target": describe(dsn),
+            "target": CORPUS_TARGET,
             **summary,
             "steps": [
                 {"step": s, "seconds": round(t, 1), "detail": d} for s, t, d in steps

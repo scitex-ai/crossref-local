@@ -11,7 +11,7 @@ import re as _re
 from typing import TYPE_CHECKING, List
 
 from .models import Work
-from .store import target_for, works_store
+from .store import private_store_open, target_for, works_store
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from scitex_dev.store import Store
@@ -39,7 +39,9 @@ def _dois_from_index(title: str, limit: int) -> "List[str] | None":
     from .._build.schema import read_meta, tables_exist, title_key, works_table
     from .._build.schema import META
 
-    connection = psycopg.connect(target_for("works").dsn, autocommit=True)
+    connection = private_store_open(
+        psycopg.connect, target_for("works").dsn, autocommit=True
+    )
     with contextlib.closing(connection) as conn, conn.transaction():
         # LOCAL: the server may be behind a pool that shares its sessions.
         conn.execute("SET TRANSACTION READ ONLY")
