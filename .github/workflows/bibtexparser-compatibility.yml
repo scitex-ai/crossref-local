@@ -1,0 +1,50 @@
+name: BibTeX parser compatibility
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-bibtex:
+    name: bibtexparser-${{ matrix.major }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      SCITEX_STORE_DSN: postgresql://postgres@127.0.0.1:5432/postgres
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: 1
+            requirement: bibtexparser>=1,<2
+          - major: 2
+            requirement: bibtexparser>=2,<3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the package and parser
+        env:
+          BIBTEXPARSER_REQUIREMENT: ${{ matrix.requirement }}
+        run: python -m pip install . pytest "$BIBTEXPARSER_REQUIREMENT"
+      - name: Test citation parsing
+        run: python -m pytest -q tests/crossref_local/test_checker.py
