@@ -140,7 +140,7 @@ same code path with no network (CI, air-gapped hosts).
 
 ### `db build` / `build-index` / `status` / `fetch` / `merge`
 
-Build a corpus from the yearly public data file and keep it current: [18_bulk-load.md](13_bulk-load.md).
+Build a corpus from the yearly public data file and keep it current: [18_bulk-load.md](18_bulk-load.md).
 
 ### `sync-stats`
 
