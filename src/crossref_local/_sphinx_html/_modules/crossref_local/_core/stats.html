@@ -5,15 +5,16 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>crossref_local._core.stats &mdash; CrossRef Local v0.5.0</title>
+  <title>crossref_local._core.stats &mdash; CrossRef Local v0.10.0</title>
       <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../../../_static/copybutton.css?v=76b2166b" />
+      <link rel="stylesheet" type="text/css" href="../../../_static/sphinx_autodoc_typehints.css?v=057ac668" />
 
   
       <script src="../../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../../_static/documentation_options.js?v=1dd76d02"></script>
+      <script src="../../../_static/documentation_options.js?v=82662543"></script>
       <script src="../../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../../_static/clipboard.min.js?v=a7894cd8"></script>
@@ -175,25 +176,29 @@
 <span class="sd">``info()`` call), and it kept the read path O(1) by falling back to a cheap</span>
 <span class="sd">``MAX(rowid)`` estimate.</span>
 
-<span class="sd">**That estimator is gone and has no replacement.** It was a property of a</span>
-<span class="sd">rowid-addressed file, not of counting; the store primitive offers no count,</span>
-<span class="sd">no aggregate and no filtered read. The only way to size a collection now is</span>
-<span class="sd">:meth:`scitex_dev.store.Store.rows`, which materialises every record — so</span>
-<span class="sd">what used to be the cheap path is now the most expensive operation in the</span>
-<span class="sd">package.</span>
+<span class="sd">**That estimator is gone and has no replacement.** It read a rowid-addressed</span>
+<span class="sd">file's allocation counter, which is a property of that file format rather</span>
+<span class="sd">than of counting, and nothing in a real database corresponds to it.</span>
 
-<span class="sd">The invariant that mattered is therefore kept and made stricter:</span>
+<span class="sd">What DOES exist is a real count: :meth:`scitex_dev.store.Store.count` takes</span>
+<span class="sd">a query and answers in the database. So the counters below no longer</span>
+<span class="sd">materialise a collection to measure it — the number crosses the connection</span>
+<span class="sd">and nothing else does. That removes the memory hazard entirely; counting</span>
+<span class="sd">167M works no longer means holding 167M rows in this process.</span>
+
+<span class="sd">It does not make counting FREE. A ``COUNT(*)`` over a corpus that size is</span>
+<span class="sd">still a scan inside the server, in the seconds, which is the same reason</span>
+<span class="sd">this module existed in the first place. So the split is unchanged:</span>
 
 <span class="sd">- :func:`get_counts` — the read path — NEVER counts. It reads the cache, or</span>
-<span class="sd">  reports ``counts_source: "unavailable"``. It does not fall back to a scan,</span>
-<span class="sd">  because a fallback that costs a full-collection read would turn every</span>
-<span class="sd">  ``info()`` call and every ``/health`` probe into one.</span>
-<span class="sd">- :func:`refresh_stats` — the write path — scans once and writes the cache.</span>
+<span class="sd">  reports ``counts_source: "unavailable"``. A fallback here would put a</span>
+<span class="sd">  multi-second scan behind every ``info()`` call and every ``/health``</span>
+<span class="sd">  probe, which is exactly the cost the cache exists to avoid.</span>
+<span class="sd">- :func:`refresh_stats` — the write path — counts once and writes the cache.</span>
 <span class="sd">  Run it from the ingest pipeline or ``crossref-local sync-stats``.</span>
 
 <span class="sd">An estimate is never presented as exact, and an absent count is never</span>
-<span class="sd">presented as zero-the-number; ``counts_source`` always says which of the</span>
-<span class="sd">three happened.</span>
+<span class="sd">presented as zero-the-number; ``counts_source`` always says which happened.</span>
 <span class="sd">"""</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
@@ -211,12 +216,15 @@
 <span class="p">)</span>
 
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s2">"COVERAGE_KEY"</span><span class="p">,</span>
     <span class="s2">"STATS_COLLECTIONS"</span><span class="p">,</span>
     <span class="s2">"count_works"</span><span class="p">,</span>
     <span class="s2">"count_searchable"</span><span class="p">,</span>
     <span class="s2">"count_citations"</span><span class="p">,</span>
     <span class="s2">"read_cached_counts"</span><span class="p">,</span>
     <span class="s2">"get_counts"</span><span class="p">,</span>
+    <span class="s2">"read_coverage"</span><span class="p">,</span>
+    <span class="s2">"read_recency"</span><span class="p">,</span>
     <span class="s2">"refresh_stats"</span><span class="p">,</span>
 <span class="p">]</span>
 
@@ -235,9 +243,11 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">count_works</span><span class="p">(</span><span class="n">store</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Exact number of works. Reads the whole collection."""</span>
+<span class="w">    </span><span class="sd">"""Exact number of works. Counted in the database, not in this process."""</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">scitex_dev.store</span><span class="w"> </span><span class="kn">import</span> <span class="n">Query</span>
+
     <span class="n">store</span> <span class="o">=</span> <span class="n">store</span> <span class="k">if</span> <span class="n">store</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">works_store</span><span class="p">()</span>
-    <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">store</span><span class="o">.</span><span class="n">rows</span><span class="p">())</span>
+    <span class="k">return</span> <span class="n">store</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">Query</span><span class="p">())</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">count_searchable</span><span class="p">(</span><span class="n">store</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
@@ -245,22 +255,29 @@
 
 <span class="sd">    A work with neither title, abstract nor author text cannot be returned</span>
 <span class="sd">    by any query, so counting it as indexed would overstate what search can</span>
-<span class="sd">    reach — which is precisely the drift the old separate index table made</span>
-<span class="sd">    possible and this collapses.</span>
+<span class="sd">    reach — precisely the drift the old separate index table made possible</span>
+<span class="sd">    and this collapses.</span>
+
+<span class="sd">    ``nonempty`` rather than "is not null": a record that stores an empty</span>
+<span class="sd">    title satisfies ``IS NOT NULL`` and is still unsearchable, so the</span>
+<span class="sd">    stricter test is the one that answers the question actually being asked.</span>
 <span class="sd">    """</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">scitex_dev.store</span><span class="w"> </span><span class="kn">import</span> <span class="n">Query</span><span class="p">,</span> <span class="n">either</span><span class="p">,</span> <span class="n">nonempty</span>
+
     <span class="n">store</span> <span class="o">=</span> <span class="n">store</span> <span class="k">if</span> <span class="n">store</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">works_store</span><span class="p">()</span>
-    <span class="n">total</span> <span class="o">=</span> <span class="mi">0</span>
-    <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">store</span><span class="o">.</span><span class="n">rows</span><span class="p">():</span>
-        <span class="n">values</span> <span class="o">=</span> <span class="n">row</span><span class="o">.</span><span class="n">values</span>
-        <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">values</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">field</span><span class="p">)</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"title"</span><span class="p">,</span> <span class="s2">"abstract"</span><span class="p">,</span> <span class="s2">"authors"</span><span class="p">)):</span>
-            <span class="n">total</span> <span class="o">+=</span> <span class="mi">1</span>
-    <span class="k">return</span> <span class="n">total</span>
+    <span class="k">return</span> <span class="n">store</span><span class="o">.</span><span class="n">count</span><span class="p">(</span>
+        <span class="n">Query</span><span class="p">()</span><span class="o">.</span><span class="n">where</span><span class="p">(</span>
+            <span class="n">either</span><span class="p">(</span><span class="n">nonempty</span><span class="p">(</span><span class="s2">"title"</span><span class="p">),</span> <span class="n">nonempty</span><span class="p">(</span><span class="s2">"abstract"</span><span class="p">),</span> <span class="n">nonempty</span><span class="p">(</span><span class="s2">"authors"</span><span class="p">))</span>
+        <span class="p">)</span>
+    <span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">count_citations</span><span class="p">(</span><span class="n">store</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Exact number of citation edges. Reads the whole collection."""</span>
+<span class="w">    </span><span class="sd">"""Exact number of citation edges. Counted in the database."""</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">scitex_dev.store</span><span class="w"> </span><span class="kn">import</span> <span class="n">Query</span>
+
     <span class="n">store</span> <span class="o">=</span> <span class="n">store</span> <span class="k">if</span> <span class="n">store</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">citations_store</span><span class="p">()</span>
-    <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">store</span><span class="o">.</span><span class="n">rows</span><span class="p">())</span>
+    <span class="k">return</span> <span class="n">store</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">Query</span><span class="p">())</span>
 
 
 <span class="n">_COUNTERS</span> <span class="o">=</span> <span class="p">{</span>
@@ -335,9 +352,54 @@
     <span class="p">}</span>
 
 
+<span class="c1">#: Sync-state key under which a bulk load records what it covers.</span>
+<span class="n">COVERAGE_KEY</span> <span class="o">=</span> <span class="s2">"coverage"</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">read_coverage</span><span class="p">(</span><span class="n">sync_store</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""What the corpus covers, or ``None`` when no bulk load recorded it.</span>
+
+<span class="sd">    ``cutoff`` is the date the bulk file was complete up to, and</span>
+<span class="sd">    ``last_sync_date`` the date up to which updates have been applied since.</span>
+<span class="sd">    """</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+
+    <span class="kn">from</span><span class="w"> </span><span class="nn">.ingest</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_last_sync_date</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">.store</span><span class="w"> </span><span class="kn">import</span> <span class="n">sync_state_store</span>
+
+    <span class="n">sync</span> <span class="o">=</span> <span class="n">sync_store</span> <span class="k">if</span> <span class="n">sync_store</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">sync_state_store</span><span class="p">()</span>
+    <span class="n">row</span> <span class="o">=</span> <span class="n">sync</span><span class="o">.</span><span class="n">get</span><span class="p">({</span><span class="s2">"key"</span><span class="p">:</span> <span class="n">COVERAGE_KEY</span><span class="p">})</span>
+    <span class="k">if</span> <span class="n">row</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="p">{</span>
+        <span class="o">**</span><span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">row</span><span class="o">.</span><span class="n">values</span><span class="p">[</span><span class="s2">"value"</span><span class="p">]),</span>
+        <span class="s2">"last_sync_date"</span><span class="p">:</span> <span class="n">get_last_sync_date</span><span class="p">(</span><span class="n">sync</span><span class="p">),</span>
+    <span class="p">}</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">read_recency</span><span class="p">(</span><span class="n">sync_store</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""How far the corpus reaches, for ``info()``. Two reads, never a scan.</span>
+
+<span class="sd">    ``last_sync_date`` is the date up to which changes were last taken from</span>
+<span class="sd">    CrossRef. ``complete_up_to`` is the same date, but only for a corpus that</span>
+<span class="sd">    a bulk load filled first. Without one, older works may be missing whatever</span>
+<span class="sd">    the sync date says, so it is ``None``: not known.</span>
+<span class="sd">    """</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">.ingest</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_last_sync_date</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">.store</span><span class="w"> </span><span class="kn">import</span> <span class="n">sync_state_store</span>
+
+    <span class="n">sync</span> <span class="o">=</span> <span class="n">sync_store</span> <span class="k">if</span> <span class="n">sync_store</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">sync_state_store</span><span class="p">()</span>
+    <span class="n">synced</span> <span class="o">=</span> <span class="n">get_last_sync_date</span><span class="p">(</span><span class="n">sync</span><span class="p">)</span>
+    <span class="n">bulk_loaded</span> <span class="o">=</span> <span class="n">sync</span><span class="o">.</span><span class="n">get</span><span class="p">({</span><span class="s2">"key"</span><span class="p">:</span> <span class="n">COVERAGE_KEY</span><span class="p">})</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="p">{</span>
+        <span class="s2">"last_sync_date"</span><span class="p">:</span> <span class="n">synced</span><span class="p">,</span>
+        <span class="s2">"complete_up_to"</span><span class="p">:</span> <span class="n">synced</span> <span class="k">if</span> <span class="n">bulk_loaded</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="p">}</span>
+
+
 <div class="viewcode-block" id="refresh_stats">
 <a class="viewcode-back" href="../../../api/crossref_local.html#crossref_local.refresh_stats">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">refresh_stats</span><span class="p">(</span><span class="n">store</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">refresh_stats</span><span class="p">(</span><span class="n">store</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">works</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">citations</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Count every collection exactly and write the cache.</span>
 
 <span class="sd">    Slow by design — it reads each collection in full — so run it from the</span>
@@ -345,6 +407,7 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        store: The corpus-stats store (opens this host's if not provided).</span>
+<span class="sd">        works, citations: The collections to count (likewise).</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        The freshly computed counts, same shape as :func:`get_counts`</span>
@@ -355,10 +418,11 @@
     <span class="n">cache</span> <span class="o">=</span> <span class="n">store</span> <span class="k">if</span> <span class="n">store</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">corpus_stats_store</span><span class="p">()</span>
     <span class="n">computed_at</span> <span class="o">=</span> <span class="n">_datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">_timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span><span class="o">.</span><span class="n">isoformat</span><span class="p">(</span><span class="n">timespec</span><span class="o">=</span><span class="s2">"seconds"</span><span class="p">)</span>
 
+    <span class="n">counted</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"works"</span><span class="p">:</span> <span class="n">works</span><span class="p">,</span> <span class="s2">"searchable"</span><span class="p">:</span> <span class="n">works</span><span class="p">,</span> <span class="s2">"citations"</span><span class="p">:</span> <span class="n">citations</span><span class="p">}</span>
     <span class="n">counts</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">public</span> <span class="ow">in</span> <span class="n">STATS_COLLECTIONS</span><span class="p">:</span>
         <span class="k">try</span><span class="p">:</span>
-            <span class="n">n</span> <span class="o">=</span> <span class="n">_COUNTERS</span><span class="p">[</span><span class="n">key</span><span class="p">]()</span>
+            <span class="n">n</span> <span class="o">=</span> <span class="n">_COUNTERS</span><span class="p">[</span><span class="n">key</span><span class="p">](</span><span class="n">counted</span><span class="p">[</span><span class="n">key</span><span class="p">])</span>
         <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
             <span class="c1"># A collection that has never been written does not exist yet.</span>
             <span class="c1"># Recording 0 keeps the same convention info() has always used</span>
