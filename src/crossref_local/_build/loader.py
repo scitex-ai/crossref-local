@@ -99,8 +99,7 @@ def _register(conn: Any, found: dict[str, int], identity: dict[str, str]) -> Non
             )
     known = dict(conn.execute(f"SELECT part, bytes FROM {PARTS}").fetchall())
     done = {
-        r[0]
-        for r in conn.execute(f"SELECT part FROM {PARTS} WHERE status = 'done'")
+        r[0] for r in conn.execute(f"SELECT part FROM {PARTS} WHERE status = 'done'")
     }
     changed = sorted(p for p in done if p in found and found[p] != known[p])
     if changed:
@@ -208,6 +207,16 @@ def _load(
     every: float,
 ) -> None:
     meter = _Meter(sizes, total, say, every)
+    if workers == 1:
+        with connect(dsn, name="crossref-local db build worker") as conn:
+            for part in sizes:
+                guard.check()
+                result = load_part(conn, folder, part, citations)
+                if result["status"] == "failed":
+                    say(f"FAILED {part}: {result['error']}")
+                meter.add(result)
+                time.sleep(pause)
+        return
     pool = ProcessPoolExecutor(
         max_workers=min(workers, len(sizes)),
         mp_context=multiprocessing.get_context("spawn"),

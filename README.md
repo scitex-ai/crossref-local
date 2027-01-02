@@ -420,6 +420,16 @@ git clone https://github.com/ywatanabe1989/crossref-local
 cd crossref-local && make install
 ```
 
+### Try it with real data
+
+With PostgreSQL 16+ server tools on Unix, run `crossref-local fetch-sample`.
+The sample uses about 0.5 MB from the Crossref API and contains 10 astronomy
+papers selected on 2027-01-01, including the discovery of Gaia BH3.
+The command prints the offline search to run next. See the [sample guide](https://github.com/scitex-ai/crossref-local/blob/main/docs/fetch-sample.md).
+
+The full corpus needs a separate PostgreSQL 16+ database and roughly 1 TB
+for the database, plus room for the downloaded snapshot and build.
+
 ## 4 Interfaces
 
 <details open>

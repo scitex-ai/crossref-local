@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.abspath("../../src"))
 project = "CrossRef Local"
 copyright = "2025, Yusuke Watanabe"
 author = "Yusuke Watanabe"
-release = "0.5.0"
+release = "0.10.0"
 
 # -- General configuration ---------------------------------------------------
 
@@ -99,6 +99,7 @@ html_theme_options = {
 # relative to this directory. They are copied after the builtin static files,
 # so a file named "default.css" will overwrite the builtin "default.css".
 html_static_path = ["_static"]
+html_css_files = ["mobile-nav.css"]
 
 # RTD-specific configurations
 html_title = f"{project} v{release}"

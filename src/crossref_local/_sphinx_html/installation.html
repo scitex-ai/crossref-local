@@ -6,15 +6,17 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Installation &mdash; CrossRef Local v0.5.0</title>
+  <title>Installation &mdash; CrossRef Local v0.10.0</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+      <link rel="stylesheet" type="text/css" href="_static/sphinx_autodoc_typehints.css?v=057ac668" />
+      <link rel="stylesheet" type="text/css" href="_static/mobile-nav.css?v=d1de5275" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=1dd76d02"></script>
+      <script src="_static/documentation_options.js?v=82662543"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -148,8 +150,15 @@
     </nav>
 
     <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
-          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
-          <a href="index.html">CrossRef Local</a>
+  <button type="button" class="mobile-nav-toggle" data-toggle="wy-nav-top"
+          aria-label="Toggle navigation">
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <a href="index.html">CrossRef Local</a>
+
       </nav>
 
       <div class="wy-nav-content">
@@ -220,7 +229,10 @@ dump to download.</p>
 <p><code class="docutils literal notranslate"><span class="pre">crossref-local</span></code> never builds or reads a DSN itself; <code class="docutils literal notranslate"><span class="pre">scitex-dev</span></code> owns
 that resolution. Leave the variable unset to use this host’s store.</p>
 <ol class="arabic simple" start="2">
-<li><p>Populate and refresh the corpus incrementally from the CrossRef REST API:</p></li>
+<li><p>Refresh the corpus incrementally from the CrossRef REST API. A store with no
+recorded sync date needs <code class="docutils literal notranslate"><span class="pre">--since</span> <span class="pre">YYYY-MM-DD</span></code>. To build a whole corpus from
+CrossRef’s yearly public data file, and to keep that one current, see
+<code class="docutils literal notranslate"><span class="pre">crossref-local</span> <span class="pre">db</span> <span class="pre">--help</span></code>; <code class="docutils literal notranslate"><span class="pre">update-db</span></code> is for small stores only:</p></li>
 </ol>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>crossref-local<span class="w"> </span>update-db<span class="w"> </span>--yes
 

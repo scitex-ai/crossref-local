@@ -1,0 +1,28 @@
+name: Crossref sample source
+
+on:
+  schedule:
+    - cron: '24 8 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  crossref-dois:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install .
+      - name: Verify the fixed sample DOI list at Crossref
+        run: |
+          python - <<'PY'
+          from crossref_local._core.sample import DOIS, download
+
+          _, received = download()
+          print(f"{len(DOIS)} sample papers available; {received:,} bytes received.")
+          PY
