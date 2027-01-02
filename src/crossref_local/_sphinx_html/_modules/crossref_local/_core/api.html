@@ -5,15 +5,17 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>crossref_local._core.api &mdash; CrossRef Local v0.5.0</title>
+  <title>crossref_local._core.api &mdash; CrossRef Local v0.10.0</title>
       <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../../../_static/copybutton.css?v=76b2166b" />
+      <link rel="stylesheet" type="text/css" href="../../../_static/sphinx_autodoc_typehints.css?v=057ac668" />
+      <link rel="stylesheet" type="text/css" href="../../../_static/mobile-nav.css?v=d1de5275" />
 
   
       <script src="../../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../../_static/documentation_options.js?v=1dd76d02"></script>
+      <script src="../../../_static/documentation_options.js?v=82662543"></script>
       <script src="../../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../../_static/clipboard.min.js?v=a7894cd8"></script>
@@ -145,8 +147,15 @@
     </nav>
 
     <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
-          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
-          <a href="../../../index.html">CrossRef Local</a>
+  <button type="button" class="mobile-nav-toggle" data-toggle="wy-nav-top"
+          aria-label="Toggle navigation">
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <a href="../../../index.html">CrossRef Local</a>
+
       </nav>
 
       <div class="wy-nav-content">
@@ -184,10 +193,12 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">SearchResult</span><span class="p">,</span> <span class="n">Work</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">.stats</span><span class="w"> </span><span class="kn">import</span> <span class="n">refresh_stats</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">.store</span><span class="w"> </span><span class="kn">import</span> <span class="n">close_stores</span><span class="p">,</span> <span class="n">works_store</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.</span><span class="w"> </span><span class="kn">import</span> <span class="n">titles</span>
 
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
     <span class="s2">"search"</span><span class="p">,</span>
     <span class="s2">"count"</span><span class="p">,</span>
+    <span class="s2">"find_by_title"</span><span class="p">,</span>
     <span class="s2">"get"</span><span class="p">,</span>
     <span class="s2">"get_many"</span><span class="p">,</span>
     <span class="s2">"exists"</span><span class="p">,</span>
@@ -236,17 +247,24 @@
     <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span><span class="p">,</span>
     <span class="n">offset</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span>
     <span class="n">with_if</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">year_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">year_to</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SearchResult</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Full-text search across works.</span>
 
-<span class="sd">    Uses FTS5 index for fast searching across titles, abstracts, and authors.</span>
+<span class="sd">    Matches across titles, abstracts and authors. NOT indexed: the store</span>
+<span class="sd">    primitive offers no text-search surface, so each query scans the works</span>
+<span class="sd">    collection — correct at any size, and fast only at small ones. See</span>
+<span class="sd">    ``docs/adr/0001-corpus-moves-to-the-shared-store.md``.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        query: Search query (supports FTS5 syntax)</span>
+<span class="sd">        query: Search query (quoted phrases, ``AND`` / ``OR`` / ``NOT``)</span>
 <span class="sd">        limit: Maximum results to return</span>
 <span class="sd">        offset: Skip first N results (for pagination)</span>
 <span class="sd">        with_if: Include impact factor data (OpenAlex)</span>
+<span class="sd">        year_from: Only works published in this year or later</span>
+<span class="sd">        year_to: Only works published in this year or earlier</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        SearchResult with matching works</span>
@@ -258,29 +276,67 @@
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="n">Config</span><span class="o">.</span><span class="n">get_mode</span><span class="p">()</span> <span class="o">==</span> <span class="s2">"http"</span><span class="p">:</span>
         <span class="n">client</span> <span class="o">=</span> <span class="n">_get_http_client</span><span class="p">()</span>
-        <span class="k">return</span> <span class="n">client</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="n">query</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="n">limit</span><span class="p">,</span> <span class="n">offset</span><span class="o">=</span><span class="n">offset</span><span class="p">,</span> <span class="n">with_if</span><span class="o">=</span><span class="n">with_if</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">fts</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">query</span><span class="p">,</span> <span class="n">limit</span><span class="p">,</span> <span class="n">offset</span><span class="p">)</span></div>
+        <span class="k">return</span> <span class="n">client</span><span class="o">.</span><span class="n">search</span><span class="p">(</span>
+            <span class="n">query</span><span class="o">=</span><span class="n">query</span><span class="p">,</span>
+            <span class="n">limit</span><span class="o">=</span><span class="n">limit</span><span class="p">,</span>
+            <span class="n">offset</span><span class="o">=</span><span class="n">offset</span><span class="p">,</span>
+            <span class="n">with_if</span><span class="o">=</span><span class="n">with_if</span><span class="p">,</span>
+            <span class="n">year_from</span><span class="o">=</span><span class="n">year_from</span><span class="p">,</span>
+            <span class="n">year_to</span><span class="o">=</span><span class="n">year_to</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">fts</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">query</span><span class="p">,</span> <span class="n">limit</span><span class="p">,</span> <span class="n">offset</span><span class="p">,</span> <span class="n">year_from</span><span class="o">=</span><span class="n">year_from</span><span class="p">,</span> <span class="n">year_to</span><span class="o">=</span><span class="n">year_to</span><span class="p">)</span></div>
 
 
 
 <div class="viewcode-block" id="count">
 <a class="viewcode-back" href="../../../api/crossref_local.html#crossref_local.count">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">count</span><span class="p">(</span><span class="n">query</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">count</span><span class="p">(</span>
+    <span class="n">query</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">year_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">year_to</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Count matching works without fetching results.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        query: FTS5 search query</span>
+<span class="sd">        query: Search query, same grammar as :func:`search`</span>
+<span class="sd">        year_from: Only works published in this year or later</span>
+<span class="sd">        year_to: Only works published in this year or earlier</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        Number of matching works</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="n">Config</span><span class="o">.</span><span class="n">get_mode</span><span class="p">()</span> <span class="o">==</span> <span class="s2">"http"</span><span class="p">:</span>
         <span class="n">client</span> <span class="o">=</span> <span class="n">_get_http_client</span><span class="p">()</span>
-        <span class="n">result</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="n">query</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">search</span><span class="p">(</span>
+            <span class="n">query</span><span class="o">=</span><span class="n">query</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">year_from</span><span class="o">=</span><span class="n">year_from</span><span class="p">,</span> <span class="n">year_to</span><span class="o">=</span><span class="n">year_to</span>
+        <span class="p">)</span>
         <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">total</span>
-    <span class="k">return</span> <span class="n">fts</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">query</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">fts</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">query</span><span class="p">,</span> <span class="n">year_from</span><span class="o">=</span><span class="n">year_from</span><span class="p">,</span> <span class="n">year_to</span><span class="o">=</span><span class="n">year_to</span><span class="p">)</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">find_by_title</span><span class="p">(</span><span class="n">title</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="n">Work</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Get the works whose whole title is ``title``.</span>
+
+<span class="sd">    Upper and lower case and punctuation make no difference. Several works can</span>
+<span class="sd">    share a title ("Editorial"), so this returns a list, ordered by DOI.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        title: The whole title</span>
+<span class="sd">        limit: Maximum works to return</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        List of works; empty if none has this title</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; from crossref_local import find_by_title</span>
+<span class="sd">        &gt;&gt;&gt; works = find_by_title("The Protein Data Bank")</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">Config</span><span class="o">.</span><span class="n">get_mode</span><span class="p">()</span> <span class="o">==</span> <span class="s2">"http"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">_get_http_client</span><span class="p">()</span><span class="o">.</span><span class="n">find_by_title</span><span class="p">(</span><span class="n">title</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="n">limit</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">titles</span><span class="o">.</span><span class="n">find_by_title</span><span class="p">(</span><span class="n">title</span><span class="p">,</span> <span class="n">limit</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="get">
@@ -521,6 +577,9 @@
                 <span class="n">result</span><span class="p">[</span><span class="s2">"counts_computed_at"</span><span class="p">]</span> <span class="o">=</span> <span class="n">info_data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
                     <span class="s2">"counts_computed_at"</span>
                 <span class="p">)</span>
+                <span class="c1"># None from an older server too: not known.</span>
+                <span class="n">result</span><span class="p">[</span><span class="s2">"last_sync_date"</span><span class="p">]</span> <span class="o">=</span> <span class="n">info_data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"last_sync_date"</span><span class="p">)</span>
+                <span class="n">result</span><span class="p">[</span><span class="s2">"complete_up_to"</span><span class="p">]</span> <span class="o">=</span> <span class="n">info_data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"complete_up_to"</span><span class="p">)</span>
         <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
             <span class="n">result</span><span class="p">[</span><span class="s2">"works"</span><span class="p">]</span> <span class="o">=</span> <span class="mi">0</span>
             <span class="n">result</span><span class="p">[</span><span class="s2">"fts_indexed"</span><span class="p">]</span> <span class="o">=</span> <span class="mi">0</span>
@@ -539,6 +598,7 @@
         <span class="s2">"status"</span><span class="p">:</span> <span class="s2">"ok"</span><span class="p">,</span>
         <span class="s2">"store"</span><span class="p">:</span> <span class="n">Config</span><span class="o">.</span><span class="n">describe_store</span><span class="p">(),</span>
         <span class="o">**</span><span class="n">counts</span><span class="p">,</span>
+        <span class="o">**</span><span class="n">stats</span><span class="o">.</span><span class="n">read_recency</span><span class="p">(),</span>
     <span class="p">}</span></div>
 
 
