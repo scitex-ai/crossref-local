@@ -83,6 +83,29 @@ def test_work_from_metadata_takes_first_container_title_as_journal(_full_metadat
     assert work.journal == "Test Journal"
 
 
+@pytest.mark.parametrize(
+    "key, attribute", [("title", "title"), ("container-title", "journal")]
+)
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("Astronomy &amp; Astrophysics", "Astronomy & Astrophysics"),
+        ("&lt;i&gt;Caf&eacute;&lt;/i&gt; à Zürich", "<i>Café</i> à Zürich"),
+        ("Literal &amp;lt;i&amp;gt;", "Literal &lt;i&gt;"),
+        (None, None),
+    ],
+)
+def test_work_from_metadata_decodes_bibliographic_text_once(
+    key, attribute, raw, expected
+):
+    # Arrange
+    metadata = {key: [raw]}
+    # Act
+    work = Work.from_metadata("10.1234/test", metadata)
+    # Assert
+    assert getattr(work, attribute) == expected
+
+
 def test_work_from_metadata_takes_first_issn(_full_metadata):
     # Arrange
     # Act
