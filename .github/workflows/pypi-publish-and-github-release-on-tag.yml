@@ -4,10 +4,13 @@ name: release
 # A tag vX.Y.Z goes to PyPI only after four jobs, each on its own machine:
 #   prove    the tag is a step of main, made by one pull request of this
 #            repository, and every check in NEEDED is green for these files
-#   build    makes one wheel and one source archive
-#   inspect  reads the archives, runs nothing of them, and fixes their sums
+#   build    makes one wheel and one source archive in a closed room, cuts the
+#            notes out of CHANGELOG.md and searches all three. Only then they
+#            leave the machine: anybody can fetch what is kept on GitHub
+#   inspect  the same searches again where nothing of the package ever ran
 #   install  installs and imports the wheel
 # publish uploads only the files with those sums.
+# By hand with "ask" nothing of this runs: known-publisher only asks PyPI.
 # PyPI trusts this file name and the environment "pypi": rename neither.
 # Client words and personal data are checked before the tag, never in public.
 on:
@@ -17,23 +20,86 @@ on:
     inputs:
       tag:
         description: An existing tag vX.Y.Z that is not on PyPI yet
-        required: true
+        required: false
         type: string
+      ask:
+        description: Publish nothing, only ask whether PyPI knows this file as the publisher
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 defaults:
   run:
     shell: bash
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release-${{ inputs.ask && 'ask' || inputs.tag || github.ref_name }}
   cancel-in-progress: false
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  known-publisher:
+    # Same file, same environment as publish, or the answer would be another.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.ask
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: pypi
+    permissions:
+      id-token: write
+    steps:
+      - name: Does PyPI know this file as the publisher
+        run: |
+          python3 -I - <<'P'
+          import json, os, re, sys, urllib.error, urllib.request
+
+          def ask(url, data=None, headers={}):
+              request = urllib.request.Request(url, data, {"Accept": "application/json", **headers})
+              # No error may reach the screen: its text can hold what the server sent.
+              try:
+                  try:
+                      with urllib.request.urlopen(request, timeout=30) as answer:
+                          return answer.status, json.load(answer)
+                  except urllib.error.HTTPError as e:
+                      return e.code, json.load(e)
+              except Exception:
+                  return 0, None
+
+          def secret(value):  # masking hides one line only: anything with a line break or a space is no token
+              return isinstance(value, str) and re.fullmatch(r"[\x21-\x7e]+", value)
+
+          def end(word, code):
+              print("RESULT", name, word)
+              sys.exit(code)
+
+          name = os.environ["GITHUB_REPOSITORY"].split("/")[1]
+          # For a name that PyPI does not hold yet, asking could already make the project. The same
+          # would happen for another name that waits as "pending" with this very file: none may wait.
+          sys.excepthook = lambda *_: print("RESULT", name, "COULD NOT ASK")
+          status, project = ask(f"https://pypi.org/pypi/{name}/json")
+          if status != 200 or not isinstance(project, dict) or not any((project.get("releases") or {}).values()):
+              end("NOT ASKED: no version of it on PyPI" if status in (200, 404) else "COULD NOT ASK", 3)
+          status, answer = ask(os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=pypi",
+                               headers={"Authorization": "bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+          identity = answer.get("value") if status == 200 and isinstance(answer, dict) else None
+          if not secret(identity):
+              end("COULD NOT ASK", 3)
+          print("::add-mask::" + identity, flush=True)
+          status, answer = ask("https://pypi.org/_/oidc/mint-token", json.dumps({"token": identity}).encode(), {"Content-Type": "application/json"})
+          answer = answer if isinstance(answer, dict) else {}
+          if status == 200 and answer.get("success") is True and secret(answer.get("token")):
+              print("::add-mask::" + answer["token"], flush=True)
+              end("REGISTERED: PyPI trusts this file for at least one project", 0)
+          codes = {e.get("code") for e in answer.get("errors") or [] if isinstance(e, dict)}
+          if status == 422 and codes == {"invalid-publisher"}:
+              end("NOT REGISTERED", 2)
+          end("COULD NOT ASK", 3)
+          P
+
   prove:
     # By hand only from main, so that no other branch can bring its own program.
-    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' || (github.ref == 'refs/heads/main' && !inputs.ask)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -51,7 +117,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: commit
-        name: The commit is a step of main itself, with this version and its notes
+        name: The commit is a step of main itself, with this version
         run: |
           set -euo pipefail
           commit=$(git rev-parse HEAD)
@@ -59,12 +125,10 @@ jobs:
           grep -qx "$commit" "$RUNNER_TEMP/main.txt" || { echo "::error::$TAG is not a step of main"; exit 1; }
           python3 -I - "$TAG" <<'P'
           import sys, tomllib
+          sys.excepthook = lambda kind, *_: print("stopped by", kind.__name__, file=sys.stderr)
           version = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]
-          sys.exit(None if "v" + version == sys.argv[1] else f"pyproject.toml says {version}")
+          sys.exit(None if "v" + version == sys.argv[1] else "pyproject.toml has another version than the tag")
           P
-          mkdir "$RUNNER_TEMP/notes"
-          awk -v v="${TAG#v}" 'index($0, "## [" v "]") == 1 {p=1; next} p && /^## \[/ {exit} p' CHANGELOG.md > "$RUNNER_TEMP/notes/notes.md"
-          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes/notes.md" || { echo "::error::CHANGELOG.md says nothing about ${TAG#v}"; exit 1; }
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Every needed check ran and is green for exactly these files
         env:
@@ -126,7 +190,7 @@ jobs:
               if item["event"] != ("pull_request_target" if path == CLA else "pull_request"):
                   continue
               if item["conclusion"] != "success":
-                  bad.append(f"{path}: {item['conclusion'] or item['status']}")
+                  bad.append(f"run {item['id']}: {item['conclusion'] or item['status']}")
               jobs = {j["name"] for j in api(f"actions/runs/{item['id']}/jobs?filter=latest&per_page=100", "jobs") if j["conclusion"] == "success"}
               if path == CLA:
                   cla = any(j.endswith("CLAssistant") for j in jobs)
@@ -137,11 +201,6 @@ jobs:
           if bad or missing:
               sys.exit(f"not green: {bad}; not run or skipped: {missing}")
           P
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: notes
-          path: ${{ runner.temp }}/notes/
-          if-no-files-found: error
 
   build:
     needs: prove
@@ -151,26 +210,494 @@ jobs:
       contents: read
     outputs:
       artifact: ${{ steps.keep.outputs.artifact-id }}
+      sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
         with:
           ref: ${{ needs.prove.outputs.commit }}
+          path: source
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
-        with:
-          python-version: '3.12'
-      - name: Build into an empty folder
+      - name: The notes of this version
         run: |
           set -euo pipefail
-          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
-          python -m pip install --quiet build==1.6.1
-          python -m build --outdir "$RUNNER_TEMP/dist"
+          mkdir notes
+          awk -v v="${TAG#v}" 'index($0, "## [" v "]") == 1 {p=1; next} p && /^## \[/ {exit} p' source/CHANGELOG.md > notes/notes.md
+          grep -q '[^[:space:]]' notes/notes.md || { echo "::error::CHANGELOG.md says nothing about ${TAG#v}"; exit 1; }
+      - name: Build in a closed room
+        run: |
+          set -euo pipefail
+          # What a program says about the package can hold names and text of it: it stays on this machine. The same step on our side shows it.
+          quiet() { local what=$1; shift; "$@" > "$RUNNER_TEMP/quiet.txt" 2>&1 || { echo "::error::$what, exit $?"; exit 1; }; }
+          epoch=$(git -C source log -1 --format=%ct)
+          room=$RUNNER_TEMP/room
+          # Python 3.12 with git, always the same one. Programs of the package and of its build tools run in it, never on this machine:
+          # of the machine they see only the room, all else is read-only, and all their processes end with the container.
+          image=python:3.12-bookworm@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3
+          cat > "$RUNNER_TEMP/proof.py" <<'P'
+          # Runs in the container before anything of the package, as the same user. Ends with 3 if there is any other place to write.
+          import errno, os, stat, sys
+
+          OWN = ("/room", "/tmp", "/dev/shm", "/dev/mqueue")  # its folder, and three that are new and end with the container
+
+
+          def stop(word):
+              print("the room is not closed:", word)
+              sys.exit(3)
+
+
+          def refused(path, more=0):
+              # It does not ask for permission, it tries: opens for writing and writes nothing. Only a clear no counts:
+              # not allowed, read-only, or (ENOENT) a kind of folder that takes no new files, as in /sys, or a file that is gone by now.
+              try:
+                  os.close(os.open(path, os.O_WRONLY | os.O_NONBLOCK | more))
+              except OSError as e:
+                  return e.errno in (errno.EACCES, errno.EPERM, errno.EROFS, errno.ENOENT)
+
+
+          def unseen(error):
+              if os.access(error.filename, os.X_OK):
+                  stop("a folder cannot be searched")
+
+
+          if any(os.path.exists(place + "/of-the-host") for place in OWN[1:]) or os.path.exists(sys.argv[1]):
+              stop("it sees folders of the machine")
+          for folder, folders, files in os.walk("/", onerror=unseen):
+              if not refused(folder + "/of-the-proof", os.O_CREAT | os.O_EXCL):
+                  stop("a folder outside can be written")
+              for f in files:
+                  path = os.path.join(folder, f)
+                  try:
+                      plain = stat.S_ISREG(os.lstat(path).st_mode)
+                  except FileNotFoundError:
+                      continue
+                  if plain and not refused(path):
+                      stop("a file outside can be written")
+              # /proc stores nothing: it shows the container's own processes, and docker makes the machine's switches in it read-only.
+              folders[:] = [f for f in folders if os.path.join(folder, f) not in (*OWN, "/proc")]
+          P
+          touch /tmp/of-the-host /dev/shm/of-the-host /dev/mqueue/of-the-host
+          mkdir "$room"
+          cp -a source "$room/source"
+          quiet "the image could not be fetched" docker pull "$image"
+          quiet "the build failed" docker run --rm --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:exec,mode=1777 --volume "$room:/room" --volume "$RUNNER_TEMP/proof.py:/proof.py:ro" --workdir /room/source \
+            --env HOME=/room --env SOURCE_DATE_EPOCH="$epoch" "$image" /bin/sh -ec '
+              python -I /proof.py "$0"
+              python -I -m venv ../tools
+              ../tools/bin/python -I -m pip install build==1.6.1
+              ../tools/bin/python -I -m build --outdir ../dist' "$PWD"
+          python3 -I - "$room/dist" <<'P'
+          import os, pathlib, re, shutil, stat, sys
+
+          sys.excepthook = lambda kind, *_: print("stopped by", kind.__name__, file=sys.stderr)
+
+          def plain(name):
+              return re.sub(r"[-_.]+", "-", name).lower()
+
+          project, version = plain(os.environ["GITHUB_REPOSITORY"].split("/")[1]), os.environ["TAG"][1:]
+          made = pathlib.Path(sys.argv[1])
+          if not stat.S_ISDIR(made.lstat().st_mode):
+              sys.exit("the build made no folder of archives")
+          files = sorted(p.name for p in pathlib.Path(made).iterdir())
+          kinds = [re.fullmatch(r"([A-Za-z0-9._-]+)-" + re.escape(version) + r"(-py3-none-any\.whl|\.tar\.gz)", f) for f in files]
+          if [m and (plain(m[1]), m[2]) for m in kinds] != [(project, "-py3-none-any.whl"), (project, ".tar.gz")]:
+              sys.exit("not exactly one wheel and one source archive with this name and version")
+          # A link could lead to something that is not of the package.
+          if not all(stat.S_ISREG((made / f).lstat().st_mode) for f in files):
+              sys.exit("an archive is not a plain file")
+          os.mkdir("dist")
+          for f in files:
+              shutil.copyfile(made / f, pathlib.Path("dist", f))
+          P
+      - &one_wheel
+        name: One wheel and one source archive, right name, version and parts
+        run: |
+          set -euo pipefail
+          # Without names, in every job alike: first the wheel, then the source archive, then the notes.
+          for f in dist/*.whl dist/*.tar.gz notes/notes.md; do sha256sum < "$f"; done > sums.txt
+          python3 -I - <<'P'
+          import email, gzip, os, pathlib, re, sys, tarfile, zipfile
+
+          # The text of an error can hold a name, and a name a secret: only the kind is shown.
+          sys.excepthook = lambda kind, *_: print("stopped by", kind.__name__, file=sys.stderr)
+          LIMIT, ENTRIES, written = 2 * 10**9, 100_000, 0
+
+          def declared(sizes):
+              total = 0
+              for number, size in enumerate(sizes, 1):
+                  total += size
+                  if size < 0 or number > ENTRIES or total > LIMIT:
+                      sys.exit("an archive declares too many files or too many bytes")
+
+          def keep(stream, path, size=None):
+              global written
+              before = written
+              path.parent.mkdir(parents=True, exist_ok=True)
+              with open(path, "xb") as out:
+                  while piece := stream.read(1 << 16):
+                      written += len(piece)
+                      if written > LIMIT:
+                          sys.exit("the archives hold too many bytes")
+                      out.write(piece)
+              if size is not None and written - before != size:
+                  sys.exit("a file has not the size that its archive declares")
+
+          def plain(name):
+              return re.sub(r"[-_.]+", "-", name).lower()
+
+          project, version = plain(os.environ["GITHUB_REPOSITORY"].split("/")[1]), os.environ["TAG"][1:]
+          files = sorted(p.name for p in pathlib.Path("dist").iterdir())
+          kinds = [re.fullmatch(r"([A-Za-z0-9._-]+)-" + re.escape(version) + r"(-py3-none-any\.whl|\.tar\.gz)", f) for f in files]
+          if [m and (plain(m[1]), m[2]) for m in kinds] != [(project, "-py3-none-any.whl"), (project, ".tar.gz")]:
+              sys.exit("not exactly one wheel and one source archive with this name and version")
+          notes = pathlib.Path("notes/notes.md")
+          if [p.name for p in notes.parent.iterdir()] != ["notes.md"] or notes.stat().st_size > 500_000:
+              sys.exit("not exactly one file of notes, or it is too long")
+          text = notes.read_text(encoding="utf-8")
+          if not text.strip() or len(text) > 125_000 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", text):
+              sys.exit("the notes are empty, too long or no plain text")
+          keep(open(notes, "rb"), pathlib.Path("scan/notes/notes.md"))
+          keep(gzip.open("dist/" + files[1]), pathlib.Path("source.tar"))
+          wheel, source = zipfile.ZipFile("dist/" + files[0]), tarfile.open("source.tar", "r:")
+          declared(i.file_size for i in wheel.infolist())
+          declared(m.size for m in source)
+          # Every entry is read exactly once: no name twice, also not by another spelling, and no links.
+          for names in (wheel.namelist(), source.getnames()):
+              clean = [n.removesuffix("/") for n in names]
+              if any(n != os.path.normpath(n) or n.startswith(("/", "..")) or re.search(r'[\\:*?"<>|\x00-\x1f]', n) for n in clean):
+                  sys.exit("an archive holds a name in an unusual spelling")
+              if len({n.casefold() for n in clean}) != len(clean):
+                  sys.exit("an archive holds one name twice")
+          if not all(m.isreg() or m.isdir() for m in source.getmembers()):
+              sys.exit("the source archive holds something else than files and folders")
+          for i in wheel.infolist():
+              if not i.is_dir():
+                  keep(wheel.open(i), pathlib.Path("scan/wheel", i.filename), i.file_size)
+              elif i.file_size:
+                  sys.exit("a folder holds data")
+          for m in source.getmembers():
+              if m.isreg():
+                  keep(source.extractfile(m), pathlib.Path("scan/sdist", m.name), m.size)
+          papers = [*pathlib.Path("scan/wheel").glob("*.dist-info/METADATA"), *pathlib.Path("scan/sdist").glob("*/PKG-INFO")]
+          if len(papers) != 2:
+              sys.exit(f"{len(papers)} metadata files, not 2")
+          for paper in papers:
+              data = email.message_from_string(paper.read_text(encoding="utf-8"))
+              if (plain(data["Name"]), data["Version"]) != (project, version):
+                  sys.exit(f"the metadata in the {paper.parts[1]} have another name or version")
+              for number, text in enumerate(data.get_all("Requires-Dist") or [], 1):
+                  name = plain(re.match(r"[A-Za-z0-9._-]+", text)[0])
+                  marker = text.partition(";")[2]
+                  # Only behind an extra that a user has to ask for, on no system and no Python by itself.
+                  if name in ("pymupdf", "fitz") and (not re.search(r"\bextra\s*==\s*[\"'][A-Za-z0-9]", marker) or re.search(r"\bor\b", marker)):
+                      sys.exit(f"requirement {number} in the metadata of the {paper.parts[1]} makes PyMuPDF a part that everybody gets")
+          P
+      - &every_archive
+        name: Every archive inside is opened, or the release stops
+        run: |
+          python3 -I - <<'P'
+          """Unpacks every archive in the folders, known by its content, again and again, so that gitleaks reads all of it (alone it goes by names).
+          X.zip gets a folder "X_zip!1" beside it. Exit 1 with one line when an archive cannot be read to its last byte."""
+          import bz2, hashlib, lzma, os, pathlib, re, stat, sys, tarfile, zipfile, zlib
+
+          DEPTH, TOTAL, FILES = 5, 2 * 10**9, 100_000
+          STREAMS = {b"\x1f\x8b\x08": lambda: zlib.decompressobj(31), b"BZh": bz2.BZ2Decompressor, b"\xfd7zXZ\0": lambda: lzma.LZMADecompressor(lzma.FORMAT_XZ)}
+          FOREIGN = (b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07", b"\x28\xb5\x2f\xfd", b"\x04\x22\x4d\x18", b"MSCF\0\0\0\0")
+          NAMED = re.compile(r"\.(br|bz2?|gz|lz4?|lzma|rar|tar|tgz|tbz2?|txz|tzst|xz|zip|zst|7z|whl|jar|egg|npz|docx|xlsx|pptx)$", re.I)
+
+
+          class Stop(Exception):
+              pass
+
+
+          class Unpacker:
+              def __init__(self):
+                  self.bytes = self.files = self.boxes = 0
+
+              def write(self, path, parts):
+                  """One new file from parts; never over an existing one (mode x also refuses a link)."""
+                  self.files += 1
+                  if self.files > FILES:
+                      raise Stop(f"more than {FILES} files")
+                  path.parent.mkdir(parents=True, exist_ok=True)
+                  with open(path, "xb") as out:
+                      for part in parts:
+                          self.bytes += len(part)
+                          if self.bytes > TOTAL:
+                              raise Stop(f"more than {TOTAL} bytes")
+                          out.write(part)
+                  return path
+
+              def box(self, path):
+                  """A new folder beside path. A plain name: gitleaks passes over a whole folder whose name ends in ".docx", ".bin" and the like."""
+                  self.boxes += 1
+                  box = path.with_name(f"{re.sub('[^A-Za-z0-9-]', '_', path.name)[:100]}!{self.boxes}")
+                  box.mkdir()
+                  return box
+
+              def place(self, box, name, number):
+                  """The member's place in its box. A name twice gets a place of its own."""
+                  if not name or name.startswith("/") or re.search(r"[\\\x00-\x1f]", name) or re.match(r"[A-Za-z]:", name) or ".." in name.split("/"):
+                      raise Stop("a member's name leads outside or is unusual")
+                  path = box / name
+                  return box / f"again-{number}" / name if os.path.lexists(path) else path
+
+              def stream(self, path, box, make):
+                  def parts():
+                      unit = None
+                      with open(path, "rb") as file:
+                          while piece := file.read(1024):  # small, so that no piece can grow beyond some megabytes
+                              while piece:
+                                  if unit is None:
+                                      piece = piece.lstrip(b"\0")  # padding
+                                      if not piece:
+                                          break
+                                      unit = make()
+                                  yield unit.decompress(piece)
+                                  piece = unit.unused_data if unit.eof else b""
+                                  if unit.eof:
+                                      unit = None
+                      if unit is not None:
+                          raise Stop("it ends too early")
+                  return [self.write(box / "content", parts())]
+
+              def tar(self, path, box):
+                  new, end = [], 0
+                  with open(path, "rb") as raw, tarfile.open(fileobj=raw, mode="r:") as archive:
+                      for number, m in enumerate(archive):
+                          if m.issparse() or not (m.isreg() or m.isdir() or m.issym() or m.islnk()):
+                              raise Stop("a member is neither file, folder nor link")
+                          end = max(end, m.offset_data + (-(-m.size // 512) * 512 if m.isreg() else 0))
+                          if m.isreg():  # links are neither made nor followed: what they name is read at its own place
+                              before = self.bytes
+                              source = archive.extractfile(m)
+                              new.append(self.write(self.place(box, m.name, number), iter(lambda: source.read(1 << 16), b"")))
+                              if self.bytes - before != m.size:
+                                  raise Stop("it ends too early")
+                      raw.seek(end)
+                      rest = 0
+                      while piece := raw.read(1 << 16):
+                          rest += len(piece)
+                          if piece.strip(b"\0"):
+                              raise Stop("something stands behind its end")
+                      if rest < 512:
+                          raise Stop("it has no end mark")
+                  return new
+
+              def zip(self, path, box):
+                  new = []
+                  with open(path, "rb") as raw, zipfile.ZipFile(raw) as archive:
+                      entries = sorted(archive.infolist(), key=lambda i: i.header_offset)
+                      starts = [i.header_offset for i in entries] + [archive.start_dir]
+                      raw.seek(max(0, path.stat().st_size - 65557))
+                      tail = raw.read()
+                      tail = tail[tail.rfind(b"PK\5\6"):]
+                      if len(tail) != 22 + int.from_bytes(tail[20:22], "little"):
+                          raise Stop("something stands behind its end")
+                      for name, start, size in (("before-the-archive.txt", 0, starts[0]), ("comment.txt", path.stat().st_size - len(tail) + 22, len(tail) - 22)):
+                          if size:
+                              raw.seek(start)
+                              new.append(self.write(box / "around" / name, [raw.read(size)]))
+                      for i, following in zip(entries, starts[1:]):
+                          raw.seek(i.header_offset)
+                          head = raw.read(30)
+                          gap = following - (i.header_offset + 30 + int.from_bytes(head[26:28], "little") + int.from_bytes(head[28:30], "little") + i.compress_size)
+                          if not 0 <= gap <= 24:  # up to 24: the sizes written after the data
+                              raise Stop("its members overlap, or something stands between them")
+                      for number, i in enumerate(entries):
+                          if i.is_dir():
+                              if i.file_size:
+                                  raise Stop("a folder holds data")
+                              continue
+                          with archive.open(i) as source:  # checks length and CRC at the end
+                              new.append(self.write(self.place(box, i.filename, number), iter(lambda: source.read(1 << 16), b"")))
+                  return new
+
+              def one(self, path, depth):
+                  """The files that came out of path, each with its depth."""
+                  with open(path, "rb") as file:
+                      head = file.read(512)
+                  make = next((m for magic, m in STREAMS.items() if head.startswith(magic) and (magic != b"BZh" or head[4:10] in (b"1AY&SY", b"\x17\x72\x45\x38\x50\x90"))), None)
+                  try:
+                      tarfile.TarInfo.frombuf(head, "utf-8", "surrogateescape")
+                      is_tar = True
+                  except tarfile.HeaderError:
+                      is_tar = False
+                  # A tar before a zip: a zip stored last in a tar would make the tar look like a zip.
+                  action = "stream" if make else "tar" if is_tar else "zip" if head.startswith((b"PK\3\4", b"PK\5\6", b"PK\7\x08")) or zipfile.is_zipfile(path) else None
+                  if head.startswith(FOREIGN):
+                      raise Stop("this kind of archive cannot be opened here")
+                  if action is None:
+                      if NAMED.search(path.name):
+                          raise Stop("its name says archive, its content does not")
+                      return []
+                  if depth >= DEPTH:
+                      raise Stop(f"more than {DEPTH} archives in one another")
+                  box = self.box(path)
+                  if action == "stream":
+                      new = self.stream(path, box, make)
+                      with open(new[0], "rb") as file:  # .tar.gz counts as one archive, not two
+                          try:
+                              tarfile.TarInfo.frombuf(file.read(512), "utf-8", "surrogateescape")
+                              return [(new[0], depth)]
+                          except tarfile.HeaderError:
+                              return [(new[0], depth + 1)]
+                  return [(p, depth + 1) for p in getattr(self, action)(path, box)]
+
+              def all(self, root):
+                  todo = []
+                  for d, folders, files in os.walk(root):
+                      folders.sort()  # the same archive gives the same numbers everywhere
+                      todo += [(pathlib.Path(d) / f, 0) for f in sorted(files)]
+                  opened = number = self.boxes = 0
+                  while todo:
+                      path, depth = todo.pop()
+                      number += 1
+                      try:
+                          new = self.one(path, depth) if stat.S_ISREG(path.lstat().st_mode) else []
+                      except Exception as e:  # damaged, encrypted, unknown packing, name too long ...
+                          # Neither the name nor the text of an error is shown: both can hold a secret. find_place.py finds the name by its sum.
+                          kind = str(e) if isinstance(e, Stop) else f"cannot be read to its end ({type(e).__name__})"
+                          place = hashlib.sha256(os.fsencode(path.relative_to(root))).hexdigest()
+                          raise Stop(f"{pathlib.Path(root).name} file {number}, sum of its name {place}: {kind}") from None
+                      opened += bool(new)
+                      todo += new
+                  return opened
+
+
+          def main(roots):
+              u = Unpacker()
+              try:
+                  opened = sum(u.all(r) for r in roots)
+              except Exception as e:
+                  sys.exit(f"an archive inside that cannot be searched: {e if isinstance(e, Stop) else type(e).__name__}")
+              print(f"archives opened {opened}, files written {u.files}, bytes {u.bytes}")
+
+
+          main(["scan/sdist", "scan/wheel", "scan/notes"])
+          P
+      - &first_search
+        name: No secret and no path of our machines
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 --output g.tar.gz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.0/gitleaks_8.30.0_linux_x64.tar.gz
+          echo "79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e  g.tar.gz" | sha256sum --check --strict
+          mkdir empty
+          tar -xzf g.tar.gz -C empty gitleaks
+          cd empty
+          # Only its own rules count, nothing that the archives bring along.
+          printf '[extend]\nuseDefault = true\n' > rules.toml
+          codes=()
+          for part in sdist wheel notes; do
+            test ! -e "../scan/$part/.gitleaksignore"
+            code=0
+            # It says the names of files it cannot read. Archives are open already, so it need not open any.
+            ./gitleaks dir --redact --no-banner --config rules.toml --ignore-gitleaks-allow \
+              --exit-code 3 --report-format json --report-path "$part.json" "../scan/$part" > /dev/null 2>&1 || code=$?
+            codes+=("$code")
+          done
+          python3 -I - "${codes[@]}" <<'P'
+          import collections, hashlib, json, os, pathlib, re, subprocess, sys
+
+          sys.excepthook = lambda kind, *_: print("the first search stopped by", kind.__name__, file=sys.stderr)
+          # Unchanged files of public libraries in which the rules take program text for a key.
+          # Place, sha256, rule and number must all fit, or the release stops.
+          ROWS = [
+          ]
+
+          def places(root):
+              """No name goes into a log: it can hold a secret, too. Number and sum say enough, find_place.py finds the name on our side."""
+              number = {p: n for n, p in enumerate(sorted(p for p in root.rglob("*") if p.is_file() and not p.is_symlink()))}
+              return lambda p: f"{root.name} file {number.get(p, '-')}, sum of its name {hashlib.sha256(os.fsencode(p.relative_to(root))).hexdigest()}"
+
+
+          def check(rows, report, root, prefix):
+              faults, found = [], collections.Counter()
+              root = pathlib.Path(root).resolve()
+              place = places(root)
+              known = {(path, rule): (total, count) for path, total, rule, count, origin in rows}
+              if len(known) != len(rows) or any(re.search(r"[*?\[\]]|^/|/$|\.\.", r[0]) or not re.fullmatch("[0-9a-f]{64}", r[1]) or not re.fullmatch("[a-z0-9-]+", r[2]) or r[3] < 1 or not r[4] for r in rows):
+                  return ["the table itself is not in order"]
+              for x in json.loads(pathlib.Path(report).read_text()):
+                  found[str(pathlib.Path(x["File"]).resolve()), x["RuleID"]] += 1
+              wanted = {(str(root / prefix / path), rule): v for (path, rule), v in known.items()}
+              for (path, rule), n in sorted(found.items()):
+                  total, count = wanted.get((path, rule), (None, 0))
+                  if total is None or n != count or hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest() != total:
+                      faults.append(f"{rule} {n} times in {place(pathlib.Path(path))}")
+              faults += [f"a row of the table fits nothing: {rule} {place(pathlib.Path(path))}" for path, rule in sorted(wanted.keys() - found.keys())]
+              return faults
+
+          source = [p.name for p in pathlib.Path("../scan/sdist").iterdir()]
+          if len(source) != 1:
+              sys.exit("not one folder in the source archive")
+          faults = []
+          for part, prefix, code in (("sdist", source[0] + "/src", sys.argv[1]), ("wheel", ".", sys.argv[2]), ("notes", ".", sys.argv[3])):
+              report, root = json.loads(pathlib.Path(f"{part}.json").read_text()), pathlib.Path("../scan", part).resolve()
+              if not isinstance(report, list) or code != ("3" if report else "0"):
+                  sys.exit(f"the first search of {part} ended with {code}, its report does not say the same")
+              faults += check([] if part == "notes" else ROWS, f"{part}.json", root, prefix)
+              homes = subprocess.run(["grep", "-rIlZE", "/home/[[:alnum:]_-]+/proj/", str(root)], capture_output=True)
+              if homes.returncode > 1:
+                  sys.exit(f"{part} could not be read")
+              place = places(root)
+              faults += [f"a folder of our machines in {place(pathlib.Path(os.fsdecode(p)))}" for p in sorted(homes.stdout.split(b"\0")) if p]
+          sys.exit("\n".join(faults) if faults else print("no key and no path of our machines"))
+          P
+      - &second_search
+        name: No secret in a file that the search passes over because of its name
+        run: |
+          cd empty
+          python3 -I - <<'P'
+          # gitleaks passes over files by their names (*.dist-info, .svg, package-lock.json, plotly*.js, app.browser.js ...).
+          # So every file is searched once more as NUMBER.txt. A name can hold a secret, too: only its number and its sum are shown, find_place.py finds it.
+          import collections, hashlib, json, os, pathlib, subprocess, sys
+
+          sys.excepthook = lambda kind, *_: print("the second search stopped by", kind.__name__, file=sys.stderr)
+          faults = []
+          for part in ("sdist", "wheel", "notes"):
+              root = pathlib.Path("../scan", part).resolve()
+              files = sorted(p for p in root.rglob("*") if p.is_file() and not p.is_symlink())
+              plain = pathlib.Path("plain", part)
+              plain.mkdir(parents=True)
+              for number, path in enumerate(files):
+                  os.link(path, plain / f"{number}.txt")
+              code = subprocess.run(["./gitleaks", "dir", "--redact", "--no-banner", "--config", "rules.toml", "--ignore-gitleaks-allow",
+                                     "--exit-code", "3", "--report-format", "json", "--report-path", f"plain-{part}.json", str(plain)]).returncode
+              report = json.loads(pathlib.Path(f"plain-{part}.json").read_text())
+              if not isinstance(report, list) or code != (3 if report else 0):
+                  sys.exit(f"the second search ended with {code}, its report does not say the same")
+              found = collections.defaultdict(list)
+              for x in report:
+                  found[int(pathlib.Path(x["File"]).stem), x["RuleID"]].append(x["StartLine"])
+              # What stands in the report of the first search is judged already, by the table of known files.
+              first = pathlib.Path(f"{part}.json")
+              judged = collections.Counter((pathlib.Path(x["File"]).resolve(), x["RuleID"]) for x in json.loads(first.read_text())) if first.exists() else {}
+              for (number, rule), lines in sorted(found.items()):
+                  if len(lines) != judged.get((files[number], rule), 0):
+                      place = hashlib.sha256(os.fsencode(files[number].relative_to(root))).hexdigest()
+                      faults.append(f"{rule} in {part} file {number}, sum of its name {place}, lines {lines[:5]}")
+          sys.exit("\n".join(faults) if faults else 0)
+          P
+      - &fix_sums
+        id: sums
+        name: The sums of what was inspected
+        run: |
+          set -euo pipefail
+          test "$(wc -l < sums.txt)" = 3
+          test "$(for f in dist/*.whl dist/*.tar.gz notes/notes.md; do sha256sum < "$f"; done)" = "$(cat sums.txt)"
+          { echo "sums<<END"; cat sums.txt; echo "END"; } >> "$GITHUB_OUTPUT"
+          cat sums.txt >> "$GITHUB_STEP_SUMMARY"
+      # Everything before this line stays on the machine. From here on anybody can fetch it.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         id: keep
         with:
           name: dist
-          path: ${{ runner.temp }}/dist/
+          path: |
+            dist/
+            notes/
           if-no-files-found: error
 
   inspect:
@@ -183,77 +710,19 @@ jobs:
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
           artifact-ids: ${{ needs.build.outputs.artifact }}
-          path: dist
-      - name: One wheel and one source archive, right name, version and parts
+          path: .
+      - name: The files that the build searched
+        env:
+          SUMS: ${{ needs.build.outputs.sums }}
         run: |
           set -euo pipefail
-          (cd dist && sha256sum -- *) > sums.txt
-          python3 -I - <<'P'
-          import email, os, pathlib, re, sys, tarfile, zipfile
-
-          def plain(name):
-              return re.sub(r"[-_.]+", "-", name).lower()
-
-          project, version = plain(os.environ["GITHUB_REPOSITORY"].split("/")[1]), os.environ["TAG"][1:]
-          files = sorted(p.name for p in pathlib.Path("dist").iterdir())
-          if len(files) != 2 or not files[0].endswith("-py3-none-any.whl") or not files[1].endswith(".tar.gz"):
-              sys.exit(f"unexpected files: {files}")
-          wheel, source = zipfile.ZipFile("dist/" + files[0]), tarfile.open("dist/" + files[1])
-          # Every entry is read exactly once: no name twice, also not by another spelling, and no links.
-          for names in (wheel.namelist(), source.getnames()):
-              clean = [n.removesuffix("/") for n in names]
-              if any(n != os.path.normpath(n) or n.startswith(("/", "..")) or re.search(r'[\\:*?"<>|\x00-\x1f]', n) for n in clean):
-                  sys.exit("an archive holds a name in an unusual spelling")
-              if len({n.casefold() for n in clean}) != len(clean):
-                  sys.exit("an archive holds one name twice")
-          if not all(m.isreg() or m.isdir() for m in source.getmembers()):
-              sys.exit("the source archive holds something else than files and folders")
-          wheel.extractall("scan/wheel")
-          source.extractall("scan/sdist", filter="data")
-          papers = [*pathlib.Path("scan/wheel").glob("*.dist-info/METADATA"), *pathlib.Path("scan/sdist").glob("*/PKG-INFO")]
-          if len(papers) != 2:
-              sys.exit(f"{len(papers)} metadata files, not 2")
-          for paper in papers:
-              data = email.message_from_string(paper.read_text(encoding="utf-8"))
-              if (plain(data["Name"]), data["Version"]) != (project, version):
-                  sys.exit(f"{paper} says {data['Name']} {data['Version']}, not {project} {version}")
-              for text in data.get_all("Requires-Dist") or []:
-                  name = plain(re.match(r"[A-Za-z0-9._-]+", text)[0])
-                  marker = text.partition(";")[2]
-                  # Only behind an extra that a user has to ask for, on no system and no Python by itself.
-                  if name in ("pymupdf", "fitz") and (not re.search(r"\bextra\s*==\s*[\"'][A-Za-z0-9]", marker) or re.search(r"\bor\b", marker)):
-                      sys.exit(f"needs {text}")
-          P
-      - name: No secret and no path of our machines
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --location --retry 3 --output g.tar.gz \
-            https://github.com/gitleaks/gitleaks/releases/download/v8.30.0/gitleaks_8.30.0_linux_x64.tar.gz
-          echo "79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e  g.tar.gz" | sha256sum --check --strict
-          mkdir empty
-          tar -xzf g.tar.gz -C empty gitleaks
-          cd empty
-          # Only its own rules count, nothing that the archives bring along.
-          printf '[extend]\nuseDefault = true\n' > rules.toml
-          for part in sdist wheel; do
-            test ! -e "../scan/$part/.gitleaksignore"
-            ./gitleaks dir --redact --no-banner --config rules.toml --ignore-gitleaks-allow --max-archive-depth 8 "../scan/$part"
-          done
-          code=0
-          grep -rIlE '/home/[[:alnum:]_-]+/proj/' ../scan || code=$?
-          case $code in
-            0) echo "::error::The files above name a folder of our machines"; exit 1 ;;
-            1) echo "no path of our machines" ;;
-            *) echo "::error::The archives could not be read"; exit 1 ;;
-          esac
-      - id: sums
-        name: The sums of what was inspected
-        run: |
-          set -euo pipefail
-          test "$(wc -l < sums.txt)" = 2
-          (cd dist && sha256sum --check --strict ../sums.txt)
-          { echo "sums<<END"; cat sums.txt; echo "END"; } >> "$GITHUB_OUTPUT"
-          cat sums.txt >> "$GITHUB_STEP_SUMMARY"
+          test -n "$SUMS"
+          test "$(for f in dist/*.whl dist/*.tar.gz notes/notes.md; do sha256sum < "$f"; done)" = "$SUMS"
+      - *one_wheel
+      - *every_archive
+      - *first_search
+      - *second_search
+      - *fix_sums
 
   install:
     needs: [build, inspect]
@@ -263,7 +732,7 @@ jobs:
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
           artifact-ids: ${{ needs.build.outputs.artifact }}
-          path: dist
+          path: .
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
@@ -273,20 +742,26 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$SUMS"
-          test "$(cd dist && sha256sum -- *)" = "$SUMS"
+          test "$(find dist -mindepth 1 | wc -l)" = 2
+          test "$(for f in dist/*.whl dist/*.tar.gz notes/notes.md; do sha256sum < "$f"; done)" = "$SUMS"
+          # What a program says about the package can hold names and text of it: it stays on this machine. The same step on our side shows it.
+          quiet() { local what=$1; shift; "$@" > "$RUNNER_TEMP/quiet.txt" 2>&1 || { echo "::error::$what, exit $?"; exit 1; }; }
           python -m venv new
           new/bin/pip install --quiet twine==7.0.0
-          new/bin/twine check --strict dist/*
+          quiet "twine does not accept the metadata" new/bin/twine check --strict dist/*
           rm -r new
           python -m venv new
-          new/bin/pip install --quiet dist/*.whl
-          new/bin/pip check
-          python -m zipfile -l dist/*.whl > list.txt
+          quiet "the wheel does not install" new/bin/pip install dist/*.whl
+          quiet "the installed parts do not fit together" new/bin/pip check
+          python -m zipfile -l dist/*.whl > list.txt 2> /dev/null
           packages=$(sed -nE 's#^([A-Za-z0-9_]+)/__init__\.py .*#\1#p' list.txt)
           test -n "$packages"
+          number=0
           for package in $packages; do
-            new/bin/python -I -c 'import importlib, sys; print("imports", importlib.import_module(sys.argv[1]).__name__)' "$package"
+            number=$((number + 1))
+            quiet "package $number of the wheel does not import" new/bin/python -I -c 'import importlib, sys; importlib.import_module(sys.argv[1])' "$package"
           done
+          echo "packages imported: $number"
 
   publish:
     needs: [prove, build, inspect, install]
@@ -301,7 +776,7 @@ jobs:
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
           artifact-ids: ${{ needs.build.outputs.artifact }}
-          path: dist
+          path: .
       - name: The inspected files, all of them and no others, and the tag has not moved
         env:
           GH_TOKEN: ${{ github.token }}
@@ -311,11 +786,13 @@ jobs:
           set -euo pipefail
           test -n "$SUMS"
           test -n "$COMMIT"
-          test "$(cd dist && sha256sum -- *)" = "$SUMS"
+          test "$(find dist -mindepth 1 | wc -l)" = 2
+          test "$(for f in dist/*.whl dist/*.tar.gz notes/notes.md; do sha256sum < "$f"; done)" = "$SUMS"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" = "$COMMIT"
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
         with:
           packages-dir: dist/
+          verify-metadata: false  # done in install, where what it says stays away from the log
 
   github-release:
     needs: [prove, build, inspect, publish]
@@ -327,11 +804,7 @@ jobs:
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
           artifact-ids: ${{ needs.build.outputs.artifact }}
-          path: dist
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: notes
-          path: notes
+          path: .
       - name: The same files, the same commit, then the page of the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -342,6 +815,7 @@ jobs:
           set -euo pipefail
           test -n "$SUMS"
           test -n "$COMMIT"
-          test "$(cd dist && sha256sum -- *)" = "$SUMS"
+          test "$(find dist -mindepth 1 | wc -l)" = 2
+          test "$(for f in dist/*.whl dist/*.tar.gz notes/notes.md; do sha256sum < "$f"; done)" = "$SUMS"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" = "$COMMIT"
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes/notes.md dist/*

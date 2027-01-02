@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.3] - 2027-01-02
+
+- Check citation lists with either bibtexparser 1 or 2. CI tests both versions.
+- Repair links to the current test workflow and the bulk-loading guide.
+
 ## [0.10.2] - 2027-01-02
 
 - Start with the real-data sample using the instructions at the top of the README.

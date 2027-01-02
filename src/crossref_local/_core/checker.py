@@ -240,14 +240,25 @@ def check_bibtex(
             "  pip install bibtexparser"
         )
 
-    with open(path, encoding="utf-8") as f:
-        bib_db = bibtexparser.load(f)
+    if hasattr(bibtexparser, "parse_string"):
+        # v2 stores the citation key separately and preserves field name case.
+        library = bibtexparser.parse_string(path.read_text(encoding="utf-8"))
+        entries = (
+            {
+                "ID": entry.key,
+                **{field.key.lower(): field.value for field in entry.fields},
+            }
+            for entry in library.entries
+        )
+    else:
+        with path.open(encoding="utf-8") as f:
+            entries = bibtexparser.load(f).entries
 
     identifiers = []
     source_keys = []
     titles = []
 
-    for entry in bib_db.entries:
+    for entry in entries:
         key = entry.get("ID", "")
         title = entry.get("title", "")
         doi = _extract_doi(entry)
