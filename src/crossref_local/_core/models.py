@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass as _dataclass
 from dataclasses import field as _field
+from html import unescape as _unescape
 from typing import List, Optional
 
 __all__ = [
@@ -9,6 +10,11 @@ __all__ = [
     "SearchResult",
     "LimitInfo",
 ]
+
+
+def _decode_bibliographic_text(value: Optional[str]) -> Optional[str]:
+    """Decode one layer of character references in a deposited text field."""
+    return _unescape(value) if isinstance(value, str) else value
 
 
 @_dataclass
@@ -89,7 +95,10 @@ class Work:
             if ref.get("DOI"):
                 references.append(ref["DOI"])
 
-        # Container title (journal name)
+        # Decode the deposited titles at the read boundary, including for
+        # existing database rows. The metadata itself stays in its source form.
+        titles = metadata.get("title") or []
+        title = titles[0] if titles else None
         container_titles = metadata.get("container-title") or []
         journal = container_titles[0] if container_titles else None
 
@@ -99,10 +108,10 @@ class Work:
 
         return cls(
             doi=doi,
-            title=metadata.get("title", [None])[0] if metadata.get("title") else None,
+            title=_decode_bibliographic_text(title),
             authors=authors,
             year=year,
-            journal=journal,
+            journal=_decode_bibliographic_text(journal),
             issn=issn,
             volume=metadata.get("volume"),
             issue=metadata.get("issue"),

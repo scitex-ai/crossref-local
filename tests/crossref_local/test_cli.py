@@ -5,6 +5,8 @@ import json
 import pytest
 from click.testing import CliRunner
 
+from crossref_local._core.ingest import upsert_work
+from crossref_local._core.store import works_store
 from crossref_local.cli import cli
 
 
@@ -172,6 +174,28 @@ def test_cli_search_command_summarises_result_count_in_output(runner):
     output = result.output.lower()
     # Assert
     assert ("matches" in output) or ("found" in output)
+
+
+def test_cli_search_displays_decoded_title_and_journal(runner, store_env):
+    # Arrange
+    doi = "10.1234/escaped-bibliography"
+    upsert_work(
+        works_store(),
+        {
+            "DOI": doi,
+            "title": ["Chromatography &amp; &lt;i&gt;Caf&eacute;&lt;/i&gt;"],
+            "container-title": ["Astronomy &amp; Astrophysics"],
+            "published": {"date-parts": [[2024]]},
+        },
+    )
+    # Act
+    result = runner.invoke(cli, ["search", "Chromatography"])
+    # Assert
+    assert (
+        f"1. Chromatography & Café (2024)\n"
+        f"   DOI: {doi}\n"
+        "   Journal: Astronomy & Astrophysics\n"
+    ) in result.output
 
 
 @pytest.fixture
