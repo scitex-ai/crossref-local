@@ -1,6 +1,10 @@
 """Tests for crossref_local.cli module."""
 
 import json
+import os
+import subprocess
+import sys
+from urllib.parse import urlencode
 
 import pytest
 from click.testing import CliRunner
@@ -14,6 +18,36 @@ from crossref_local.cli import cli
 def runner():
     """Create CLI test runner."""
     return CliRunner()
+
+
+@pytest.mark.parametrize(
+    "args", [["search", "Gaia BH3"], ["search-by-doi", "10.1234/test"]]
+)
+def test_search_cli_unavailable_store_explains_sample(tmp_path, args):
+    # Arrange
+    query = urlencode({"host": str(tmp_path / "store.example.invalid")})
+    dsn = f"postgresql://postgres:invented-test-password@/crossref_sample?{query}"
+    env = dict(
+        os.environ,
+        SCITEX_SCHOLAR_CROSSREF_MODE="db",
+        SCITEX_STORE_DSN=dsn,
+        XDG_RUNTIME_DIR=str(tmp_path),
+    )
+    # Act
+    result = subprocess.run(
+        [sys.executable, "-m", "crossref_local", *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    # Assert
+    assert (result.returncode, result.stderr.strip()) == (
+        1,
+        "Error: Cannot open the PostgreSQL store. Check SCITEX_STORE_DSN and "
+        "that the server is running. To try the sample, run 'crossref-local fetch-sample'.",
+    )
 
 
 # ---------- --help / --version surface ----------

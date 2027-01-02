@@ -8,7 +8,22 @@
 
 <p align="center"><b>Local CrossRef database with 167M+ scholarly works, full-text search, and impact factor calculation</b></p>
 
+## Try your first search
+
+On Unix with the PostgreSQL 16+ server tools installed, run these commands as your ordinary user.
+
+```bash
+pip install crossref-local
+crossref-local fetch-sample --to ./astronomy
+```
+
+The command sets up a private database with 10 astronomy papers from Crossref
+and prints the search to run offline. See the
+[sample guide](https://github.com/scitex-ai/crossref-local/blob/main/docs/fetch-sample.md).
+
 ## Demo
+
+The commands below use a configured database with the full corpus.
 
 <p align="center">
   <img src="examples/02_citation_network/citation_network.png" alt="Citation network built from the local CrossRef corpus" width="800"/>
@@ -406,8 +421,8 @@ to counting, because counting means reading every record.
 
 ## Installation
 
-Requirements: Python 3.10+, `scitex-dev>=0.57.0`, and access to this host's
-shared store.
+Requirements: Python 3.10+ and `scitex-dev>=0.57.0`. The full-corpus examples
+use the host's shared store or a separately configured PostgreSQL database.
 
 ```bash
 pip install crossref-local              # core
@@ -419,13 +434,6 @@ From source:
 git clone https://github.com/ywatanabe1989/crossref-local
 cd crossref-local && make install
 ```
-
-### Try it with real data
-
-With PostgreSQL 16+ server tools on Unix, run `crossref-local fetch-sample`.
-The sample uses about 0.5 MB from the Crossref API and contains 10 astronomy
-papers selected on 2027-01-01, including the discovery of Gaia BH3.
-The command prints the offline search to run next. See the [sample guide](https://github.com/scitex-ai/crossref-local/blob/main/docs/fetch-sample.md).
 
 The full corpus needs a separate PostgreSQL 16+ database and roughly 1 TB
 for the database, plus room for the downloaded snapshot and build.
